@@ -2,15 +2,26 @@ import axios, { AxiosError } from "axios";
 
 import { useAuthStore } from "../stores/authStore";
 import type {
+  Account,
+  AccountType,
   AuthResponse,
   BusinessDetail,
   BusinessSummary,
   Category,
   CreateBusinessPayload,
+  CreateInvoicePayload,
   CreateProductPayload,
   CreateSalePayload,
+  CreditNote,
   Customer,
   CustomerDetail,
+  Expense,
+  FinancialReportSummary,
+  Invoice,
+  InvoicePayment,
+  InvoicePaymentMethod,
+  InvoiceStatus,
+  JournalEntry,
   Product,
   Sale,
   StockBalance,
@@ -317,6 +328,103 @@ export const salesApi = {
     const res = await apiClient.post<Sale>(`/sales/${saleId}/refund`, {
       reason,
     });
+    return res.data;
+  },
+};
+
+export const billingApi = {
+  listInvoices: async (status?: InvoiceStatus): Promise<Invoice[]> => {
+    const res = await apiClient.get<Invoice[]>("/invoices", {
+      params: status ? { status } : undefined,
+    });
+    return res.data;
+  },
+  createInvoice: async (payload: CreateInvoicePayload): Promise<Invoice> => {
+    const res = await apiClient.post<Invoice>("/invoices", payload);
+    return res.data;
+  },
+  finalizeInvoice: async (invoiceId: string): Promise<Invoice> => {
+    const res = await apiClient.post<Invoice>(`/invoices/${invoiceId}/finalize`);
+    return res.data;
+  },
+  downloadInvoicePdf: async (
+    invoiceId: string,
+    filename: string
+  ): Promise<void> => {
+    const res = await apiClient.get<Blob>(`/invoices/${invoiceId}/pdf`, {
+      responseType: "blob",
+    });
+    const url = window.URL.createObjectURL(res.data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  },
+  recordPayment: async (payload: {
+    invoice_id: string;
+    amount: string;
+    method: InvoicePaymentMethod;
+    payment_date?: string;
+    reference_number?: string;
+    notes?: string;
+  }): Promise<InvoicePayment> => {
+    const res = await apiClient.post<InvoicePayment>("/payments", payload);
+    return res.data;
+  },
+  issueCreditNote: async (
+    invoiceId: string,
+    payload: { reason: string; amount?: string }
+  ): Promise<CreditNote> => {
+    const res = await apiClient.post<CreditNote>(
+      `/invoices/${invoiceId}/credit-notes`,
+      payload
+    );
+    return res.data;
+  },
+};
+
+export const financeApi = {
+  listAccounts: async (): Promise<Account[]> => {
+    const res = await apiClient.get<Account[]>("/finance/accounts");
+    return res.data;
+  },
+  createAccount: async (payload: {
+    code: string;
+    name: string;
+    account_type: AccountType;
+  }): Promise<Account> => {
+    const res = await apiClient.post<Account>("/finance/accounts", payload);
+    return res.data;
+  },
+  listJournalEntries: async (): Promise<JournalEntry[]> => {
+    const res = await apiClient.get<JournalEntry[]>("/finance/journal-entries");
+    return res.data;
+  },
+  listExpenses: async (): Promise<Expense[]> => {
+    const res = await apiClient.get<Expense[]>("/expenses");
+    return res.data;
+  },
+  createExpense: async (payload: {
+    vendor_name: string;
+    amount: string;
+    tax_amount?: string;
+    expense_date?: string;
+    payment_method: InvoicePaymentMethod;
+    expense_account_id?: string | null;
+    paid_from_account_id?: string | null;
+    reference_number?: string;
+    notes?: string;
+  }): Promise<Expense> => {
+    const res = await apiClient.post<Expense>("/expenses", payload);
+    return res.data;
+  },
+  getReportSummary: async (): Promise<FinancialReportSummary> => {
+    const res = await apiClient.get<FinancialReportSummary>(
+      "/finance/reports/summary"
+    );
     return res.data;
   },
 };

@@ -1,10 +1,11 @@
 import {
   AlertTriangle,
-  Building2,
+  FileText,
   IndianRupee,
   Package,
   ShoppingCart,
   Sparkles,
+  TrendingUp,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -12,40 +13,24 @@ import { DashboardLayout, NavSection } from "../../layouts/DashboardLayout";
 import {
   businessApi,
   extractErrorMessage,
+  financeApi,
   inventoryApi,
   salesApi,
 } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
-import type { BusinessDetail, Product, Sale } from "../../types/api";
+import type {
+  BusinessDetail,
+  FinancialReportSummary,
+  Product,
+  Sale,
+} from "../../types/api";
 import { formatDateTimeIST, formatINR } from "../../utils/format";
+import { BillingPage } from "../billing/BillingPage";
 import { CustomersPage } from "../customers/CustomersPage";
+import { FinancePage } from "../finance/FinancePage";
 import { InventoryPage } from "../inventory/InventoryPage";
 import { SalesPage } from "../sales/SalesPage";
 import { SuppliersPage } from "../suppliers/SuppliersPage";
-
-const UPCOMING_MODULES: Record<
-  "billing" | "finance" | "ai-assistant",
-  { title: string; phase: string; description: string }
-> = {
-  billing: {
-    title: "GST Billing & Invoicing",
-    phase: "Phase 3",
-    description:
-      "CGST/SGST/IGST calculations, HSN/SAC codes, receipts, credit/debit notes, and PDF exports.",
-  },
-  finance: {
-    title: "Finance & Double-Entry Ledger",
-    phase: "Phase 3",
-    description:
-      "Expenses, payments, balanced journal entries, receivables, and financial reports.",
-  },
-  "ai-assistant": {
-    title: "AI Assistant & Agent Approvals",
-    phase: "Phase 4",
-    description:
-      "Natural-language business queries, LangGraph multi-agent orchestration, and human-in-the-loop approvals.",
-  },
-};
 
 function isSameISTDate(iso: string, now: Date): boolean {
   const fmt = (d: Date) =>
@@ -59,6 +44,7 @@ export function OverviewPage() {
   const [business, setBusiness] = useState<BusinessDetail | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [recentSales, setRecentSales] = useState<Sale[]>([]);
+  const [report, setReport] = useState<FinancialReportSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,15 +73,17 @@ export function OverviewPage() {
       setLoading(true);
       setError(null);
       try {
-        const [detail, prods, sales] = await Promise.all([
+        const [detail, prods, sales, summary] = await Promise.all([
           businessApi.getDetail(activeBusinessId!),
           inventoryApi.listProducts(),
           salesApi.list(10),
+          financeApi.getReportSummary(),
         ]);
         if (!cancelled) {
           setBusiness(detail);
           setProducts(prods);
           setRecentSales(sales);
+          setReport(summary);
         }
       } catch (err) {
         if (!cancelled) setError(extractErrorMessage(err));
@@ -129,23 +117,25 @@ export function OverviewPage() {
   const renderContent = () => {
     if (activeSection === "inventory") return <InventoryPage />;
     if (activeSection === "sales") return <SalesPage />;
+    if (activeSection === "billing") return <BillingPage />;
+    if (activeSection === "finance") return <FinancePage />;
     if (activeSection === "customers") return <CustomersPage />;
     if (activeSection === "suppliers") return <SuppliersPage />;
 
-    if (
-      activeSection === "billing" ||
-      activeSection === "finance" ||
-      activeSection === "ai-assistant"
-    ) {
-      const mod = UPCOMING_MODULES[activeSection];
+    if (activeSection === "ai-assistant") {
       return (
         <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-brand-600">
             <Sparkles className="h-4 w-4" />
-            {mod.phase} Roadmap
+            Phase 4 Roadmap
           </div>
-          <h2 className="mt-2 text-xl font-bold text-slate-900">{mod.title}</h2>
-          <p className="mt-2 text-sm text-slate-600">{mod.description}</p>
+          <h2 className="mt-2 text-xl font-bold text-slate-900">
+            AI Assistant &amp; Agent Approvals
+          </h2>
+          <p className="mt-2 text-sm text-slate-600">
+            Natural-language business queries, LangGraph multi-agent
+            orchestration, and human-in-the-loop approvals.
+          </p>
           <button
             type="button"
             onClick={() => setActiveSection("overview")}
@@ -169,17 +159,27 @@ export function OverviewPage() {
                 ? `${business.name} · ${business.business_type} · GSTIN: ${
                     business.gstin ?? "Not set"
                   }`
-                : "Core Operations Dashboard"}
+                : "Operations & Finance Dashboard"}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveSection("sales")}
-            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
-          >
-            <ShoppingCart className="h-4 w-4" />
-            Open Quick POS
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveSection("billing")}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <FileText className="h-4 w-4" />
+              New Tax Invoice
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("sales")}
+              className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+            >
+              <ShoppingCart className="h-4 w-4" />
+              Open Quick POS
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -189,8 +189,8 @@ export function OverviewPage() {
         )}
 
         {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[1, 2, 3, 4].map((i) => (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
               <div
                 key={i}
                 className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white"
@@ -199,12 +199,12 @@ export function OverviewPage() {
           </div>
         ) : (
           <>
-            {/* Live Phase 2 KPI Cards */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {/* KPI Summary Cards */}
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
                   <IndianRupee className="h-4 w-4 text-emerald-600" />
-                  Today&apos;s Sales
+                  Today&apos;s POS Sales
                 </div>
                 <p className="mt-2 text-2xl font-bold text-slate-900">
                   {formatINR(kpis.todaysSales)}
@@ -214,11 +214,45 @@ export function OverviewPage() {
 
               <button
                 type="button"
+                onClick={() => setActiveSection("finance")}
+                className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-brand-500"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <FileText className="h-4 w-4 text-blue-600" />
+                  Outstanding Receivables
+                </div>
+                <p className="mt-2 text-2xl font-bold text-slate-900">
+                  {formatINR(report?.receivables.total_outstanding ?? 0)}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {report?.receivables.open_invoices_count ?? 0} open invoice(s)
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection("finance")}
+                className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-brand-500"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <TrendingUp className="h-4 w-4 text-brand-600" />
+                  Net Profit (Ledger)
+                </div>
+                <p className="mt-2 text-2xl font-bold text-slate-900">
+                  {formatINR(report?.profit_and_loss.net_profit ?? 0)}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Expenses: {formatINR(report?.profit_and_loss.total_expenses ?? 0)}
+                </p>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveSection("inventory")}
                 className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-brand-500"
               >
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <Package className="h-4 w-4 text-brand-600" />
+                  <Package className="h-4 w-4 text-indigo-600" />
                   Total Products
                 </div>
                 <p className="mt-2 text-2xl font-bold text-slate-900">
@@ -249,16 +283,14 @@ export function OverviewPage() {
               </button>
 
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <Building2 className="h-4 w-4 text-indigo-600" />
-                  Workspace Context
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Net GST Liability
                 </div>
-                <p className="mt-2 text-lg font-bold capitalize text-slate-900">
-                  {business?.role ?? "—"}
+                <p className="mt-2 text-2xl font-bold text-slate-900">
+                  {formatINR(report?.gst_summary.net_gst_liability ?? 0)}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  {business?.branches.length ?? 0} branch(es) ·{" "}
-                  {business?.currency ?? "INR"}
+                  Role: {business?.role ?? "—"} · {business?.currency ?? "INR"}
                 </p>
               </div>
             </div>

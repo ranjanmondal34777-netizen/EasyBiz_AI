@@ -1,3 +1,4 @@
+from datetime import date, datetime, timezone
 from typing import List, Optional, Tuple
 import uuid
 
@@ -9,6 +10,7 @@ from app.core.tenant_context import TenantContext
 from app.models.branch import Branch
 from app.models.business import Business
 from app.models.catalog import Unit
+from app.models.finance import Account, AccountType, FinancialPeriod
 from app.models.inventory import Warehouse
 from app.models.membership import Membership, MembershipRole
 
@@ -19,6 +21,31 @@ DEFAULT_UNITS = (
     ("Litre", "l"),
     ("Pack", "pack"),
 )
+
+DEFAULT_ACCOUNTS = (
+    ("1001", "Cash in Hand", AccountType.ASSET),
+    ("1002", "Bank Account", AccountType.ASSET),
+    ("1100", "Accounts Receivable", AccountType.ASSET),
+    ("1200", "Inventory Asset", AccountType.ASSET),
+    ("2001", "Accounts Payable", AccountType.LIABILITY),
+    ("2101", "Output CGST", AccountType.LIABILITY),
+    ("2102", "Output SGST", AccountType.LIABILITY),
+    ("2103", "Output IGST", AccountType.LIABILITY),
+    ("3001", "Owner's Equity", AccountType.EQUITY),
+    ("4001", "Sales Revenue", AccountType.REVENUE),
+    ("5001", "Cost of Goods Sold", AccountType.EXPENSE),
+    ("5002", "Operating Expenses", AccountType.EXPENSE),
+)
+
+
+def _current_indian_fy(today: date) -> tuple[str, date, date]:
+    fy_start_year = today.year if today.month >= 4 else today.year - 1
+    fy_end_year = fy_start_year + 1
+    return (
+        f"FY {fy_start_year}-{str(fy_end_year)[-2:]}",
+        date(fy_start_year, 4, 1),
+        date(fy_end_year, 3, 31),
+    )
 
 
 class BusinessRepository:
@@ -109,6 +136,31 @@ class BusinessRepository:
                     symbol=unit_symbol,
                 )
             )
+
+        for code, acct_name, acct_type in DEFAULT_ACCOUNTS:
+            self.db.add(
+                Account(
+                    business_id=business.id,
+                    code=code,
+                    name=acct_name,
+                    account_type=acct_type,
+                    is_system=True,
+                    is_active=True,
+                )
+            )
+
+        fy_name, fy_start, fy_end = _current_indian_fy(
+            datetime.now(timezone.utc).date()
+        )
+        self.db.add(
+            FinancialPeriod(
+                business_id=business.id,
+                name=fy_name,
+                start_date=fy_start,
+                end_date=fy_end,
+                is_closed=False,
+            )
+        )
 
         await self.db.flush()
 

@@ -116,6 +116,7 @@ class CatalogService:
             unit_id=unit.id,
             sku=payload.sku.strip(),
             barcode=payload.barcode.strip() if payload.barcode else None,
+            hsn_sac=payload.hsn_sac.strip() if payload.hsn_sac else None,
             name=payload.name.strip(),
             description=payload.description.strip() if payload.description else None,
             cost_price=payload.cost_price,
@@ -210,6 +211,7 @@ class CatalogService:
 
         for field in (
             "barcode",
+            "hsn_sac",
             "name",
             "description",
             "cost_price",
@@ -243,6 +245,7 @@ class CatalogService:
             unit_symbol=product.unit.symbol,
             sku=product.sku,
             barcode=product.barcode,
+            hsn_sac=product.hsn_sac,
             name=product.name,
             description=product.description,
             cost_price=product.cost_price,

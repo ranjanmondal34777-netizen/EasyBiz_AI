@@ -41,6 +41,7 @@ class ProductCreate(BaseModel):
     unit_id: Optional[uuid.UUID] = None
     sku: str = Field(..., min_length=1, max_length=64)
     barcode: Optional[str] = Field(default=None, max_length=64)
+    hsn_sac: Optional[str] = Field(default=None, max_length=16)
     name: str = Field(..., min_length=1, max_length=180)
     description: Optional[str] = Field(default=None, max_length=1000)
     cost_price: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"), max_digits=12, decimal_places=2)
@@ -56,6 +57,7 @@ class ProductUpdate(BaseModel):
     unit_id: Optional[uuid.UUID] = None
     sku: Optional[str] = Field(default=None, min_length=1, max_length=64)
     barcode: Optional[str] = Field(default=None, max_length=64)
+    hsn_sac: Optional[str] = Field(default=None, max_length=16)
     name: Optional[str] = Field(default=None, min_length=1, max_length=180)
     description: Optional[str] = Field(default=None, max_length=1000)
     cost_price: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"), max_digits=12, decimal_places=2)
@@ -74,6 +76,7 @@ class ProductResponse(BaseModel):
     unit_symbol: str
     sku: str
     barcode: Optional[str] = None
+    hsn_sac: Optional[str] = None
     name: str
     description: Optional[str] = None
     cost_price: Decimal

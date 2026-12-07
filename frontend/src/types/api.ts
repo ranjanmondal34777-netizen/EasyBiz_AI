@@ -82,6 +82,7 @@ export interface Product {
   unit_symbol: string;
   sku: string;
   barcode: string | null;
+  hsn_sac: string | null;
   name: string;
   description: string | null;
   cost_price: string;
@@ -100,6 +101,7 @@ export interface CreateProductPayload {
   unit_id?: string | null;
   sku: string;
   barcode?: string;
+  hsn_sac?: string;
   name: string;
   description?: string;
   cost_price: string;
@@ -270,4 +272,223 @@ export interface CreateSalePayload {
     unit_price?: string;
     discount_amount: string;
   }[];
+}
+
+// --- Phase 3: Billing & Finance ---
+export type PricingMode = "tax_exclusive" | "tax_inclusive";
+export type InvoiceStatus =
+  | "draft"
+  | "issued"
+  | "partially_paid"
+  | "paid"
+  | "cancelled";
+export type InvoicePaymentMethod =
+  | "cash"
+  | "upi"
+  | "bank_transfer"
+  | "card"
+  | "cheque";
+export type AccountType =
+  | "asset"
+  | "liability"
+  | "equity"
+  | "revenue"
+  | "expense";
+
+export interface InvoiceItem {
+  id: string;
+  product_id: string | null;
+  description: string;
+  hsn_sac: string | null;
+  quantity: string;
+  unit_price: string;
+  discount_amount: string;
+  taxable_amount: string;
+  tax_rate: string;
+  cgst_amount: string;
+  sgst_amount: string;
+  igst_amount: string;
+  line_total: string;
+}
+
+export interface InvoicePayment {
+  id: string;
+  business_id: string;
+  invoice_id: string;
+  customer_id: string | null;
+  payment_date: string;
+  amount: string;
+  method: InvoicePaymentMethod;
+  reference_number: string | null;
+  notes: string | null;
+  created_by: string;
+  created_at: string;
+}
+
+export interface CreditNote {
+  id: string;
+  business_id: string;
+  invoice_id: string;
+  credit_note_number: string;
+  reason: string;
+  subtotal: string;
+  cgst_total: string;
+  sgst_total: string;
+  igst_total: string;
+  total_amount: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface Invoice {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  sale_id: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  customer_gstin: string | null;
+  invoice_number: string | null;
+  invoice_date: string;
+  due_date: string | null;
+  place_of_supply_state: string;
+  pricing_mode: PricingMode;
+  status: InvoiceStatus;
+  subtotal: string;
+  discount_total: string;
+  cgst_total: string;
+  sgst_total: string;
+  igst_total: string;
+  grand_total: string;
+  amount_paid: string;
+  balance_due: string;
+  notes: string | null;
+  finalized_at: string | null;
+  created_by: string;
+  created_at: string;
+  items: InvoiceItem[];
+  payments: InvoicePayment[];
+  credit_notes: CreditNote[];
+}
+
+export interface CreateInvoicePayload {
+  sale_id?: string | null;
+  customer_id?: string | null;
+  invoice_date?: string;
+  due_date?: string;
+  place_of_supply_state?: string;
+  pricing_mode: PricingMode;
+  notes?: string;
+  items: {
+    product_id?: string | null;
+    description: string;
+    hsn_sac?: string;
+    quantity: string;
+    unit_price: string;
+    discount_amount: string;
+    tax_rate: string;
+  }[];
+}
+
+export interface Account {
+  id: string;
+  business_id: string;
+  code: string;
+  name: string;
+  account_type: AccountType;
+  is_system: boolean;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface JournalLine {
+  id: string;
+  account_id: string;
+  account_code: string;
+  account_name: string;
+  debit_amount: string;
+  credit_amount: string;
+  description: string | null;
+}
+
+export interface JournalEntry {
+  id: string;
+  business_id: string;
+  entry_number: string;
+  entry_date: string;
+  status: "draft" | "posted";
+  reference_type: string | null;
+  reference_id: string | null;
+  memo: string;
+  created_by: string;
+  posted_at: string | null;
+  created_at: string;
+  total_debit: string;
+  total_credit: string;
+  lines: JournalLine[];
+}
+
+export interface Expense {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  expense_account_id: string;
+  expense_account_name: string;
+  paid_from_account_id: string;
+  paid_from_account_name: string;
+  vendor_name: string;
+  expense_date: string;
+  amount: string;
+  tax_amount: string;
+  payment_method: InvoicePaymentMethod;
+  reference_number: string | null;
+  notes: string | null;
+  journal_entry_id: string | null;
+  created_by: string;
+  created_at: string;
+}
+
+export interface FinancialReportSummary {
+  profit_and_loss: {
+    revenue: string;
+    cogs: string;
+    operating_expenses: string;
+    total_expenses: string;
+    net_profit: string;
+  };
+  receivables: {
+    total_outstanding: string;
+    overdue_amount: string;
+    open_invoices_count: number;
+    items: {
+      invoice_id: string;
+      invoice_number: string;
+      customer_name: string | null;
+      invoice_date: string;
+      due_date: string | null;
+      grand_total: string;
+      amount_paid: string;
+      balance_due: string;
+      is_overdue: boolean;
+    }[];
+  };
+  expense_breakdown: {
+    account_code: string;
+    account_name: string;
+    total_amount: string;
+  }[];
+  gst_summary: {
+    taxable_sales: string;
+    cgst_output: string;
+    sgst_output: string;
+    igst_output: string;
+    total_output_gst: string;
+    credit_note_tax_reversed: string;
+    net_gst_liability: string;
+  };
+  trial_balance_check: {
+    total_debits: string;
+    total_credits: string;
+    is_balanced: boolean;
+  };
 }

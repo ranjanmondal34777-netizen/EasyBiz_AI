@@ -112,3 +112,29 @@ async def test_cross_tenant_isolation_returns_403(
         headers={**headers_a, "X-Business-ID": biz_a_id},
     )
     assert cross_res_2.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_invalid_gstin_returns_422_with_structured_message(
+    client: httpx.AsyncClient,
+) -> None:
+    auth = await _register_user(client, "GST Test User", "gsttest@example.com")
+    headers = {"Authorization": f"Bearer {auth['tokens']['access_token']}"}
+
+    res = await client.post(
+        "/api/v1/businesses",
+        headers=headers,
+        json={
+            "name": "Invalid GST Store",
+            "business_type": "retail_grocery",
+            "gstin": "12345",
+            "default_branch_name": "Main Branch",
+        },
+    )
+    assert res.status_code == 422, res.text
+    body = res.json()
+    assert body["error"]["code"] == "validation_error"
+    assert body["error"]["message"] == "Request validation failed"
+    details = body["error"]["details"]
+    assert isinstance(details, list) and len(details) >= 1
+    assert "GSTIN" in details[0]["msg"]

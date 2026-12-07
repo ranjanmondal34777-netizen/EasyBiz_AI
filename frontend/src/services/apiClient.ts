@@ -75,18 +75,58 @@ apiClient.interceptors.response.use(
         logout();
       }
     }
+    const readable = extractErrorMessage(error);
+    if (readable) {
+      error.message = readable;
+    }
     return Promise.reject(error);
   }
 );
 
+interface ValidationDetailItem {
+  loc?: Array<string | number>;
+  msg?: string;
+}
+
+function formatValidationItems(items: ValidationDetailItem[]): string | null {
+  const messages = items
+    .map((item) => {
+      if (!item?.msg) return null;
+      const cleanMsg = item.msg.replace(/^Value error,\s*/i, "");
+      const fieldPath = (item.loc ?? [])
+        .filter((part) => part !== "body")
+        .join(".");
+      return fieldPath ? `${fieldPath}: ${cleanMsg}` : cleanMsg;
+    })
+    .filter((m): m is string => Boolean(m));
+
+  return messages.length > 0 ? messages.join("; ") : null;
+}
+
 export function extractErrorMessage(err: unknown): string {
   if (axios.isAxiosError(err)) {
     const data = err.response?.data as
-      | { error?: { message?: string }; detail?: string }
+      | {
+          error?: { message?: string; details?: ValidationDetailItem[] | unknown };
+          detail?: string | ValidationDetailItem[];
+        }
       | undefined;
+
+    if (Array.isArray(data?.error?.details)) {
+      const formatted = formatValidationItems(data.error.details);
+      if (formatted) return formatted;
+    }
     if (data?.error?.message) return data.error.message;
+
+    if (Array.isArray(data?.detail)) {
+      const formatted = formatValidationItems(data.detail);
+      if (formatted) return formatted;
+    }
     if (data?.detail) return String(data.detail);
     if (err.message) return err.message;
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
   }
   return "An unexpected error occurred";
 }

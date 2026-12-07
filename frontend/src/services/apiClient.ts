@@ -5,8 +5,21 @@ import type {
   AuthResponse,
   BusinessDetail,
   BusinessSummary,
+  Category,
   CreateBusinessPayload,
+  CreateProductPayload,
+  CreateSalePayload,
+  Customer,
+  CustomerDetail,
+  Product,
+  Sale,
+  StockBalance,
+  StockMovement,
+  StockMovementCreatePayload,
+  Supplier,
   TokenPair,
+  Unit,
+  Warehouse,
 } from "../types/api";
 
 const API_BASE_URL =
@@ -111,6 +124,159 @@ export const businessApi = {
 
   getDetail: async (businessId: string): Promise<BusinessDetail> => {
     const res = await apiClient.get<BusinessDetail>(`/businesses/${businessId}`);
+    return res.data;
+  },
+};
+
+export const catalogApi = {
+  listCategories: async (): Promise<Category[]> => {
+    const res = await apiClient.get<Category[]>("/categories");
+    return res.data;
+  },
+  createCategory: async (payload: {
+    name: string;
+    description?: string;
+  }): Promise<Category> => {
+    const res = await apiClient.post<Category>("/categories", payload);
+    return res.data;
+  },
+  listUnits: async (): Promise<Unit[]> => {
+    const res = await apiClient.get<Unit[]>("/units");
+    return res.data;
+  },
+  createUnit: async (payload: { name: string; symbol: string }): Promise<Unit> => {
+    const res = await apiClient.post<Unit>("/units", payload);
+    return res.data;
+  },
+};
+
+export const inventoryApi = {
+  listProducts: async (params?: {
+    search?: string;
+    low_stock?: boolean;
+  }): Promise<Product[]> => {
+    const res = await apiClient.get<Product[]>("/inventory/products", { params });
+    return res.data;
+  },
+  createProduct: async (payload: CreateProductPayload): Promise<Product> => {
+    const res = await apiClient.post<Product>("/inventory/products", payload);
+    return res.data;
+  },
+  updateProduct: async (
+    productId: string,
+    payload: Partial<CreateProductPayload> & { is_active?: boolean }
+  ): Promise<Product> => {
+    const res = await apiClient.patch<Product>(
+      `/inventory/products/${productId}`,
+      payload
+    );
+    return res.data;
+  },
+  listWarehouses: async (): Promise<Warehouse[]> => {
+    const res = await apiClient.get<Warehouse[]>("/inventory/warehouses");
+    return res.data;
+  },
+  listStock: async (params?: {
+    warehouse_id?: string;
+    low_stock?: boolean;
+  }): Promise<StockBalance[]> => {
+    const res = await apiClient.get<StockBalance[]>("/inventory/stock", {
+      params,
+    });
+    return res.data;
+  },
+  recordMovement: async (
+    payload: StockMovementCreatePayload
+  ): Promise<StockMovement> => {
+    const res = await apiClient.post<StockMovement>(
+      "/inventory/movements",
+      payload
+    );
+    return res.data;
+  },
+};
+
+export const partiesApi = {
+  listCustomers: async (search?: string): Promise<Customer[]> => {
+    const res = await apiClient.get<Customer[]>("/customers", {
+      params: search ? { search } : undefined,
+    });
+    return res.data;
+  },
+  createCustomer: async (payload: {
+    name: string;
+    phone?: string;
+    email?: string;
+    gstin?: string;
+    notes?: string;
+    addresses?: {
+      label: string;
+      line1: string;
+      city?: string;
+      state?: string;
+      postal_code?: string;
+    }[];
+  }): Promise<CustomerDetail> => {
+    const res = await apiClient.post<CustomerDetail>("/customers", payload);
+    return res.data;
+  },
+  getCustomer: async (customerId: string): Promise<CustomerDetail> => {
+    const res = await apiClient.get<CustomerDetail>(`/customers/${customerId}`);
+    return res.data;
+  },
+  listSuppliers: async (search?: string): Promise<Supplier[]> => {
+    const res = await apiClient.get<Supplier[]>("/suppliers", {
+      params: search ? { search } : undefined,
+    });
+    return res.data;
+  },
+  createSupplier: async (payload: {
+    name: string;
+    contact_person?: string;
+    phone?: string;
+    email?: string;
+    gstin?: string;
+    address?: string;
+  }): Promise<Supplier> => {
+    const res = await apiClient.post<Supplier>("/suppliers", payload);
+    return res.data;
+  },
+  updateSupplier: async (
+    supplierId: string,
+    payload: {
+      name?: string;
+      contact_person?: string;
+      phone?: string;
+      email?: string;
+      gstin?: string;
+      address?: string;
+    }
+  ): Promise<Supplier> => {
+    const res = await apiClient.patch<Supplier>(
+      `/suppliers/${supplierId}`,
+      payload
+    );
+    return res.data;
+  },
+};
+
+export const salesApi = {
+  list: async (limit = 50): Promise<Sale[]> => {
+    const res = await apiClient.get<Sale[]>("/sales", { params: { limit } });
+    return res.data;
+  },
+  get: async (saleId: string): Promise<Sale> => {
+    const res = await apiClient.get<Sale>(`/sales/${saleId}`);
+    return res.data;
+  },
+  create: async (payload: CreateSalePayload): Promise<Sale> => {
+    const res = await apiClient.post<Sale>("/sales", payload);
+    return res.data;
+  },
+  refund: async (saleId: string, reason: string): Promise<Sale> => {
+    const res = await apiClient.post<Sale>(`/sales/${saleId}/refund`, {
+      reason,
+    });
     return res.data;
   },
 };

@@ -1,27 +1,32 @@
-import { Building2, MapPin, ShieldCheck, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Building2,
+  IndianRupee,
+  Package,
+  ShoppingCart,
+  Sparkles,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import { DashboardLayout, NavSection } from "../../layouts/DashboardLayout";
-import { businessApi, extractErrorMessage } from "../../services/apiClient";
+import {
+  businessApi,
+  extractErrorMessage,
+  inventoryApi,
+  salesApi,
+} from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
-import type { BusinessDetail } from "../../types/api";
+import type { BusinessDetail, Product, Sale } from "../../types/api";
+import { formatDateTimeIST, formatINR } from "../../utils/format";
+import { CustomersPage } from "../customers/CustomersPage";
+import { InventoryPage } from "../inventory/InventoryPage";
+import { SalesPage } from "../sales/SalesPage";
+import { SuppliersPage } from "../suppliers/SuppliersPage";
 
 const UPCOMING_MODULES: Record<
-  Exclude<NavSection, "overview">,
+  "billing" | "finance" | "ai-assistant",
   { title: string; phase: string; description: string }
 > = {
-  inventory: {
-    title: "Inventory Management",
-    phase: "Phase 2",
-    description:
-      "Products, variants, units, warehouses, stock movements, batch/expiry tracking, and reorder alerts.",
-  },
-  sales: {
-    title: "Sales & POS",
-    phase: "Phase 2",
-    description:
-      "Sales records, returns, discounts, and customer purchase history.",
-  },
   billing: {
     title: "GST Billing & Invoicing",
     phase: "Phase 3",
@@ -34,18 +39,6 @@ const UPCOMING_MODULES: Record<
     description:
       "Expenses, payments, balanced journal entries, receivables, and financial reports.",
   },
-  customers: {
-    title: "Customer Directory",
-    phase: "Phase 2",
-    description:
-      "Customer profiles, addresses, transaction history, segmentation, and follow-ups.",
-  },
-  suppliers: {
-    title: "Suppliers & Procurement",
-    phase: "Phase 2",
-    description:
-      "Supplier profiles, quotations, purchase orders, and payment tracking.",
-  },
   "ai-assistant": {
     title: "AI Assistant & Agent Approvals",
     phase: "Phase 4",
@@ -54,10 +47,18 @@ const UPCOMING_MODULES: Record<
   },
 };
 
+function isSameISTDate(iso: string, now: Date): boolean {
+  const fmt = (d: Date) =>
+    d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  return fmt(new Date(iso)) === fmt(now);
+}
+
 export function OverviewPage() {
   const { activeBusinessId, setBusinesses } = useAuthStore();
   const [activeSection, setActiveSection] = useState<NavSection>("overview");
   const [business, setBusiness] = useState<BusinessDetail | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [recentSales, setRecentSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,46 +79,73 @@ export function OverviewPage() {
   }, [setBusinesses]);
 
   useEffect(() => {
-    if (!activeBusinessId) {
-      setBusiness(null);
+    if (!activeBusinessId || activeSection !== "overview") {
       return;
     }
     let cancelled = false;
-    async function loadDetail() {
+    async function loadOverview() {
       setLoading(true);
       setError(null);
       try {
-        const detail = await businessApi.getDetail(activeBusinessId!);
-        if (!cancelled) setBusiness(detail);
+        const [detail, prods, sales] = await Promise.all([
+          businessApi.getDetail(activeBusinessId!),
+          inventoryApi.listProducts(),
+          salesApi.list(10),
+        ]);
+        if (!cancelled) {
+          setBusiness(detail);
+          setProducts(prods);
+          setRecentSales(sales);
+        }
       } catch (err) {
         if (!cancelled) setError(extractErrorMessage(err));
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
-    loadDetail();
+    loadOverview();
     return () => {
       cancelled = true;
     };
-  }, [activeBusinessId]);
+  }, [activeBusinessId, activeSection]);
 
-  return (
-    <DashboardLayout
-      activeSection={activeSection}
-      onSelectSection={setActiveSection}
-    >
-      {activeSection !== "overview" ? (
+  const kpis = useMemo(() => {
+    const now = new Date();
+    const todaysTotal = recentSales
+      .filter(
+        (s) => s.status === "completed" && isSameISTDate(s.created_at, now)
+      )
+      .reduce((acc, s) => acc + Number(s.total_amount), 0);
+
+    const lowStockCount = products.filter((p) => p.is_low_stock).length;
+
+    return {
+      todaysSales: todaysTotal,
+      totalProducts: products.length,
+      lowStockCount,
+    };
+  }, [products, recentSales]);
+
+  const renderContent = () => {
+    if (activeSection === "inventory") return <InventoryPage />;
+    if (activeSection === "sales") return <SalesPage />;
+    if (activeSection === "customers") return <CustomersPage />;
+    if (activeSection === "suppliers") return <SuppliersPage />;
+
+    if (
+      activeSection === "billing" ||
+      activeSection === "finance" ||
+      activeSection === "ai-assistant"
+    ) {
+      const mod = UPCOMING_MODULES[activeSection];
+      return (
         <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-brand-600">
             <Sparkles className="h-4 w-4" />
-            {UPCOMING_MODULES[activeSection].phase} Roadmap
+            {mod.phase} Roadmap
           </div>
-          <h2 className="mt-2 text-xl font-bold text-slate-900">
-            {UPCOMING_MODULES[activeSection].title}
-          </h2>
-          <p className="mt-2 text-sm text-slate-600">
-            {UPCOMING_MODULES[activeSection].description}
-          </p>
+          <h2 className="mt-2 text-xl font-bold text-slate-900">{mod.title}</h2>
+          <p className="mt-2 text-sm text-slate-600">{mod.description}</p>
           <button
             type="button"
             onClick={() => setActiveSection("overview")}
@@ -126,120 +154,184 @@ export function OverviewPage() {
             Back to Overview
           </button>
         </div>
-      ) : (
-        <div className="space-y-6">
+      );
+    }
+
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
               Business Overview
             </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Phase 1 Foundation · Tenant-isolated workspace shell
+            <p className="mt-0.5 text-sm text-slate-500">
+              {business
+                ? `${business.name} · ${business.business_type} · GSTIN: ${
+                    business.gstin ?? "Not set"
+                  }`
+                : "Core Operations Dashboard"}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setActiveSection("sales")}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+          >
+            <ShoppingCart className="h-4 w-4" />
+            Open Quick POS
+          </button>
+        </div>
 
-          {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-              {error}
-            </div>
-          )}
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
 
-          {loading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="h-32 animate-pulse rounded-xl border border-slate-200 bg-white"
-                />
-              ))}
-            </div>
-          ) : business ? (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    <Building2 className="h-4 w-4 text-brand-600" />
-                    Active Business
-                  </div>
-                  <p className="mt-2 text-lg font-bold text-slate-900">
-                    {business.name}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Type: {business.business_type} · GSTIN:{" "}
-                    {business.gstin ?? "Not provided"}
-                  </p>
+        {loading ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white"
+              />
+            ))}
+          </div>
+        ) : (
+          <>
+            {/* Live Phase 2 KPI Cards */}
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <IndianRupee className="h-4 w-4 text-emerald-600" />
+                  Today&apos;s Sales
                 </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                    Tenant & Access Context
-                  </div>
-                  <p className="mt-2 text-lg font-bold capitalize text-slate-900">
-                    {business.role}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Currency: {business.currency} · Timezone: {business.timezone}
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:col-span-2 lg:col-span-1">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    <MapPin className="h-4 w-4 text-amber-600" />
-                    Branches ({business.branches.length})
-                  </div>
-                  <ul className="mt-2 space-y-1">
-                    {business.branches.map((branch) => (
-                      <li
-                        key={branch.id}
-                        className="flex items-center justify-between text-sm text-slate-800"
-                      >
-                        <span className="font-medium">{branch.name}</span>
-                        {branch.is_default && (
-                          <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700">
-                            Default
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                <p className="mt-2 text-2xl font-bold text-slate-900">
+                  {formatINR(kpis.todaysSales)}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">IST (Asia/Kolkata)</p>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection("inventory")}
+                className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-brand-500"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <Package className="h-4 w-4 text-brand-600" />
+                  Total Products
+                </div>
+                <p className="mt-2 text-2xl font-bold text-slate-900">
+                  {kpis.totalProducts}
+                </p>
+                <p className="mt-1 text-xs text-brand-600">Manage catalog →</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection("inventory")}
+                className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-amber-500"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  Low-Stock Alerts
+                </div>
+                <p
+                  className={`mt-2 text-2xl font-bold ${
+                    kpis.lowStockCount > 0 ? "text-amber-600" : "text-slate-900"
+                  }`}
+                >
+                  {kpis.lowStockCount}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  At or below reorder level
+                </p>
+              </button>
 
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Upcoming MVP Modules
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  Core business software operates deterministically and remains
-                  available independent of AI services.
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <Building2 className="h-4 w-4 text-indigo-600" />
+                  Workspace Context
+                </div>
+                <p className="mt-2 text-lg font-bold capitalize text-slate-900">
+                  {business?.role ?? "—"}
                 </p>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {(
-                    Object.entries(UPCOMING_MODULES) as [
-                      Exclude<NavSection, "overview">,
-                      (typeof UPCOMING_MODULES)["inventory"],
-                    ][]
-                  ).map(([key, mod]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setActiveSection(key)}
-                      className="rounded-lg border border-slate-200 p-3.5 text-left transition hover:border-brand-500 hover:bg-brand-50/30"
+                <p className="mt-1 text-xs text-slate-500">
+                  {business?.branches.length ?? 0} branch(es) ·{" "}
+                  {business?.currency ?? "INR"}
+                </p>
+              </div>
+            </div>
+
+            {/* Recent Sales List */}
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Recent Sales
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection("sales")}
+                  className="text-xs font-medium text-brand-600 hover:underline"
+                >
+                  View all in Sales →
+                </button>
+              </div>
+
+              {recentSales.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  No sales recorded yet. Open Quick POS to record your first sale.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {recentSales.slice(0, 6).map((sale) => (
+                    <div
+                      key={sale.id}
+                      className="flex items-center justify-between px-5 py-3 text-sm"
                     >
-                      <span className="text-[11px] font-semibold uppercase text-brand-600">
-                        {mod.phase}
-                      </span>
-                      <p className="mt-1 text-sm font-semibold text-slate-900">
-                        {mod.title}
-                      </p>
-                    </button>
+                      <div>
+                        <p className="font-mono text-xs font-semibold text-slate-900">
+                          {sale.sale_number} ·{" "}
+                          <span className="font-sans font-normal text-slate-600">
+                            {sale.customer_name ?? "Walk-in"}
+                          </span>
+                        </p>
+                        <p className="text-xs text-slate-400">
+                          {formatDateTimeIST(sale.created_at)} ·{" "}
+                          {sale.payment_method.toUpperCase()}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-semibold text-slate-900">
+                          {formatINR(sale.total_amount)}
+                        </p>
+                        <span
+                          className={`text-[11px] font-medium capitalize ${
+                            sale.status === "refunded"
+                              ? "text-red-600"
+                              : "text-emerald-600"
+                          }`}
+                        >
+                          {sale.status}
+                        </span>
+                      </div>
+                    </div>
                   ))}
                 </div>
-              </div>
-            </>
-          ) : null}
-        </div>
-      )}
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <DashboardLayout
+      activeSection={activeSection}
+      onSelectSection={setActiveSection}
+    >
+      {renderContent()}
     </DashboardLayout>
   );
 }

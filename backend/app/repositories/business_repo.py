@@ -8,7 +8,17 @@ from sqlalchemy.orm import selectinload
 from app.core.tenant_context import TenantContext
 from app.models.branch import Branch
 from app.models.business import Business
+from app.models.catalog import Unit
+from app.models.inventory import Warehouse
 from app.models.membership import Membership, MembershipRole
+
+DEFAULT_UNITS = (
+    ("Piece", "pcs"),
+    ("Kilogram", "kg"),
+    ("Gram", "g"),
+    ("Litre", "l"),
+    ("Pack", "pack"),
+)
 
 
 class BusinessRepository:
@@ -72,6 +82,7 @@ class BusinessRepository:
             is_default=True,
         )
         self.db.add(branch)
+        await self.db.flush()
 
         membership = Membership(
             user_id=owner_user_id,
@@ -80,6 +91,25 @@ class BusinessRepository:
             is_active=True,
         )
         self.db.add(membership)
+
+        warehouse = Warehouse(
+            business_id=business.id,
+            branch_id=branch.id,
+            name=f"{branch.name} Warehouse",
+            is_default=True,
+            is_active=True,
+        )
+        self.db.add(warehouse)
+
+        for unit_name, unit_symbol in DEFAULT_UNITS:
+            self.db.add(
+                Unit(
+                    business_id=business.id,
+                    name=unit_name,
+                    symbol=unit_symbol,
+                )
+            )
+
         await self.db.flush()
 
         return business, branch, membership

@@ -9,6 +9,7 @@ if sys.platform == "win32":
 import httpx
 import pytest
 import pytest_asyncio
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -21,17 +22,45 @@ from app.database.base import Base
 from app.database.session import get_db
 from app.main import app as fastapi_app
 
-TEST_DATABASE_URL = os.getenv(
-    "TEST_DATABASE_URL",
-    os.getenv(
-        "DATABASE_URL",
-        "postgresql+psycopg://easybiz:easybiz_dev_password@localhost:5432/easybiz",
-    ),
+DEFAULT_DB_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql+psycopg://easybiz:easybiz_dev_password@localhost:5432/easybiz",
 )
+
+
+def _derive_test_db_url(base_url: str) -> str:
+    if os.getenv("TEST_DATABASE_URL"):
+        return os.environ["TEST_DATABASE_URL"]
+    prefix, _, db_name = base_url.rpartition("/")
+    if not db_name.endswith("_test"):
+        return f"{prefix}/{db_name}_test"
+    return base_url
+
+
+TEST_DATABASE_URL = _derive_test_db_url(DEFAULT_DB_URL)
+
+
+async def _ensure_test_database() -> None:
+    prefix, _, test_db_name = TEST_DATABASE_URL.rpartition("/")
+    admin_url = f"{prefix}/postgres"
+    admin_engine = create_async_engine(
+        admin_url, isolation_level="AUTOCOMMIT", poolclass=NullPool
+    )
+    async with admin_engine.connect() as conn:
+        exists = (
+            await conn.execute(
+                text("SELECT 1 FROM pg_database WHERE datname = :name"),
+                {"name": test_db_name},
+            )
+        ).scalar_one_or_none()
+        if not exists:
+            await conn.execute(text(f'CREATE DATABASE "{test_db_name}"'))
+    await admin_engine.dispose()
 
 
 @pytest_asyncio.fixture(scope="function")
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
+    await _ensure_test_database()
     engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

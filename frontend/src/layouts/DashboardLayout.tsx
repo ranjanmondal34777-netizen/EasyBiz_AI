@@ -36,12 +36,12 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "inventory", label: "Inventory", icon: Boxes, phaseBadge: "Phase 2" },
-  { id: "sales", label: "Sales", icon: ShoppingCart, phaseBadge: "Phase 2" },
+  { id: "inventory", label: "Inventory", icon: Boxes },
+  { id: "sales", label: "Sales", icon: ShoppingCart },
+  { id: "customers", label: "Customers", icon: Users },
+  { id: "suppliers", label: "Suppliers", icon: Truck },
   { id: "billing", label: "Billing", icon: FileText, phaseBadge: "Phase 3" },
   { id: "finance", label: "Finance", icon: IndianRupee, phaseBadge: "Phase 3" },
-  { id: "customers", label: "Customers", icon: Users, phaseBadge: "Phase 2" },
-  { id: "suppliers", label: "Suppliers", icon: Truck, phaseBadge: "Phase 2" },
   { id: "ai-assistant", label: "AI Assistant", icon: Bot, phaseBadge: "Phase 4" },
 ];
 
@@ -77,7 +77,7 @@ export function DashboardLayout({
             <h1 className="text-base font-bold leading-tight text-slate-900">
               EasyBiz AI
             </h1>
-            <p className="text-[11px] text-slate-500">Business OS · Phase 1</p>
+            <p className="text-[11px] text-slate-500">Business OS · Core Ops</p>
           </div>
         </div>
         <button

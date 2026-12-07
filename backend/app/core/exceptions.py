@@ -1,0 +1,115 @@
+from typing import Any, Dict, Optional
+
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+
+class AppException(Exception):
+    """Base application exception with structured error payload."""
+
+    def __init__(
+        self,
+        message: str,
+        status_code: int = status.HTTP_400_BAD_REQUEST,
+        code: str = "bad_request",
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.code = code
+        self.details = details
+
+
+class UnauthorizedError(AppException):
+    def __init__(self, message: str = "Authentication required") -> None:
+        super().__init__(
+            message=message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code="unauthorized",
+        )
+
+
+class ForbiddenError(AppException):
+    def __init__(self, message: str = "Access forbidden") -> None:
+        super().__init__(
+            message=message,
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="forbidden",
+        )
+
+
+class NotFoundError(AppException):
+    def __init__(self, message: str = "Resource not found") -> None:
+        super().__init__(
+            message=message,
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="not_found",
+        )
+
+
+class ConflictError(AppException):
+    def __init__(self, message: str = "Resource conflict") -> None:
+        super().__init__(
+            message=message,
+            status_code=status.HTTP_409_CONFLICT,
+            code="conflict",
+        )
+
+
+def _error_body(
+    request: Request,
+    code: str,
+    message: str,
+    details: Optional[Any] = None,
+) -> Dict[str, Any]:
+    request_id = getattr(request.state, "request_id", None)
+    body: Dict[str, Any] = {
+        "error": {
+            "code": code,
+            "message": message,
+            "request_id": request_id,
+        }
+    }
+    if details is not None:
+        body["error"]["details"] = details
+    return body
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(AppException)
+    async def app_exception_handler(
+        request: Request, exc: AppException
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=_error_body(request, exc.code, exc.message, exc.details),
+        )
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(
+        request: Request, exc: HTTPException
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=_error_body(
+                request,
+                f"http_{exc.status_code}",
+                str(exc.detail),
+            ),
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content=_error_body(
+                request,
+                "validation_error",
+                "Request validation failed",
+                exc.errors(),
+            ),
+        )

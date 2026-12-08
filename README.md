@@ -1,19 +1,21 @@
 # EasyBiz AI
 
-An India-first, multi-tenant SaaS platform for small businesses.
+An India-first, multi-tenant AI-powered small-business management platform built with FastAPI, PostgreSQL 16, Redis 7, LangGraph, and React 18 + TypeScript.
 
-## Phase 1: Foundation
+---
 
-This repository currently implements **Phase 1 (Foundation)**:
-- Monorepo structure (`backend/` and `frontend/`)
-- Docker Compose for PostgreSQL 16 and Redis 7
-- FastAPI + SQLAlchemy 2.0 (async) + Alembic + Pydantic v2
-- JWT authentication (access + refresh tokens) with Argon2 password hashing
-- Multi-tenant business & branch onboarding (`users`, `businesses`, `branches`, `memberships`, `audit_logs`)
-- Strict tenant isolation via `get_tenant_context` (`X-Business-ID` header validation)
-- React 18 + TypeScript + Vite + Tailwind CSS + Zustand dashboard shell
+## Architecture Overview (Phases 1–6)
 
-## Quick Start
+- **Phase 1 — Foundation & Multi-Tenancy:** JWT auth (access + refresh tokens, Argon2id password hashing), business/branch onboarding, RBAC (`owner`, `manager`, `cashier`, `accountant`), `X-Business-ID` tenant isolation (`get_tenant_context`), and immutable `audit_logs`.
+- **Phase 2 — Core Operations:** Catalog (`categories`, `units`, `products`), multi-warehouse stock tracking (`stock_balances`, `stock_movements`), POS sales & refunds, customers, and suppliers.
+- **Phase 3 — Indian GST Billing & Double-Entry Accounting:** GST tax splitting (`CGST`/`SGST` intra-state vs `IGST` inter-state), tax invoices, PDF generation (ReportLab), payments, credit notes, expenses, and auto-posted double-entry journal ledgers.
+- **Phase 4 — AI Foundation:** LangGraph multi-agent orchestration (`executive_agent`, `inventory_agent`, `finance_agent`, `sales_agent`), provider-agnostic Gemini/OpenAI adapter with model fallback & graceful offline-safe mode, persistent runs/tasks/tool traces/token usage, and AI Assistant Chat UI.
+- **Phase 5 — Advanced Agents & Human-in-the-Loop Approvals:** Procurement (`supplier_products`, `purchase_orders`), `supplier_agent`, `customer_agent`, `marketing_agent`, `bi_agent`, multi-agent Workflows A–D, idempotent Approval Execution Engine (`/approvals`), simulated notification events, and Approvals + Suppliers/PO UI.
+- **Phase 6 — Security Hardening & Production Packaging:** RBAC audit across write endpoints, Redis-backed rate limiting with in-memory fallback (`rate_limit_auth`, `rate_limit_ai`), security headers middleware, secret-sanitized JSON logging, split `/health/live` & `/health/ready` probes, non-root production Dockerfiles, Nginx reverse-proxy, and `docker-compose.prod.yml`.
+
+---
+
+## Local Development
 
 ### 1. Environment Variables
 ```bash
@@ -42,8 +44,24 @@ npm install
 npm run dev
 ```
 
-### 5. Run Backend Tests
+---
+
+## Testing & Verification
+
+### Backend Automated Tests (`pytest`)
 ```bash
 cd backend
-pytest
+pytest -v
 ```
+
+### Frontend TypeScript & Production Build
+```bash
+cd frontend
+npm run build
+```
+
+---
+
+## Production Deployment
+
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for `docker-compose.prod.yml` setup, environment hardening, migrations, backups, and security verification.

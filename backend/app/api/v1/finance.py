@@ -3,8 +3,10 @@ from typing import List
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.permissions import require_roles
 from app.core.tenant_context import TenantContext, get_tenant_context
 from app.database.session import get_db
+from app.models.membership import MembershipRole
 from app.schemas.billing import PaymentCreate, PaymentResponse
 from app.schemas.finance import (
     AccountCreate,
@@ -59,7 +61,13 @@ async def list_payments(
 async def create_expense(
     payload: ExpenseCreate,
     request: Request,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(
+            MembershipRole.OWNER,
+            MembershipRole.MANAGER,
+            MembershipRole.ACCOUNTANT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> ExpenseResponse:
     request_id, ip_address = _request_meta(request)
@@ -91,7 +99,13 @@ async def list_accounts(
 )
 async def create_account(
     payload: AccountCreate,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(
+            MembershipRole.OWNER,
+            MembershipRole.MANAGER,
+            MembershipRole.ACCOUNTANT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> AccountResponse:
     return await FinanceService(db).create_account(tenant, payload)

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.llm import LLMAdapter, ProviderLLMAdapter
 from app.agents.orchestrator import AgentOrchestrator
+from app.core.rate_limit import rate_limit_ai
 from app.core.tenant_context import TenantContext, get_tenant_context
 from app.database.session import get_db
 from app.schemas.agents import (
@@ -45,7 +46,7 @@ async def get_ai_status(
 async def ai_chat(
     payload: AIChatRequest,
     request: Request,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(rate_limit_ai),
     llm: LLMAdapter = Depends(get_llm_adapter),
     db: AsyncSession = Depends(get_db),
 ) -> AIChatResponse:
@@ -102,7 +103,7 @@ async def get_agent_run(
 async def workflow_low_stock_purchasing(
     request: Request,
     params: Optional[Dict[str, Any]] = Body(default=None),
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(rate_limit_ai),
     llm: LLMAdapter = Depends(get_llm_adapter),
     db: AsyncSession = Depends(get_db),
 ) -> AIChatResponse:
@@ -120,7 +121,7 @@ async def workflow_low_stock_purchasing(
 async def workflow_daily_report(
     request: Request,
     params: Optional[Dict[str, Any]] = Body(default=None),
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(rate_limit_ai),
     llm: LLMAdapter = Depends(get_llm_adapter),
     db: AsyncSession = Depends(get_db),
 ) -> AIChatResponse:
@@ -138,7 +139,7 @@ async def workflow_daily_report(
 async def workflow_customer_retention(
     request: Request,
     params: Optional[Dict[str, Any]] = Body(default=None),
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(rate_limit_ai),
     llm: LLMAdapter = Depends(get_llm_adapter),
     db: AsyncSession = Depends(get_db),
 ) -> AIChatResponse:
@@ -156,7 +157,7 @@ async def workflow_customer_retention(
 async def workflow_profit_decline(
     request: Request,
     params: Optional[Dict[str, Any]] = Body(default=None),
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(rate_limit_ai),
     llm: LLMAdapter = Depends(get_llm_adapter),
     db: AsyncSession = Depends(get_db),
 ) -> AIChatResponse:

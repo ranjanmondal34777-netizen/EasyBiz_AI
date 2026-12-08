@@ -5,8 +5,10 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
+from app.core.permissions import require_roles
 from app.core.tenant_context import TenantContext, get_tenant_context
 from app.database.session import get_db
+from app.models.membership import MembershipRole
 from app.schemas.parties import (
     CustomerCreate,
     CustomerDetailResponse,
@@ -78,7 +80,9 @@ async def list_suppliers(
 )
 async def create_supplier(
     payload: SupplierCreate,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> SupplierResponse:
     return await PartiesService(db).create_supplier(tenant, payload)
@@ -101,7 +105,9 @@ async def get_supplier(
 async def update_supplier(
     supplier_id: uuid.UUID,
     payload: SupplierUpdate,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> SupplierResponse:
     return await PartiesService(db).update_supplier(tenant, supplier_id, payload)

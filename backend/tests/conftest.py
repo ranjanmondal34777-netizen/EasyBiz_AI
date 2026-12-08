@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 
 import app.models  # noqa: F401
+from app.core.rate_limit import rate_limiter
 from app.database.base import Base
 from app.database.session import get_db
 from app.main import app as fastapi_app
@@ -145,6 +146,8 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
 
 @pytest_asyncio.fixture(scope="function")
 async def client(db_session: AsyncSession) -> AsyncGenerator[httpx.AsyncClient, None]:
+    await rate_limiter.reset()
+
     async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
@@ -153,3 +156,4 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[httpx.AsyncClient, 
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
     fastapi_app.dependency_overrides.clear()
+    await rate_limiter.reset()

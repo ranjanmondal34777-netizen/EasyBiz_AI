@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.rate_limit import rate_limit_auth
 from app.core.tenant_context import get_current_user
 from app.database.session import get_db
 from app.models.user import User
@@ -27,6 +28,7 @@ def _request_meta(request: Request) -> tuple[str | None, str | None]:
     "/register",
     response_model=AuthResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_auth)],
 )
 async def register(
     payload: RegisterRequest,
@@ -40,7 +42,11 @@ async def register(
     )
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post(
+    "/login",
+    response_model=AuthResponse,
+    dependencies=[Depends(rate_limit_auth)],
+)
 async def login(
     payload: LoginRequest,
     request: Request,
@@ -53,7 +59,11 @@ async def login(
     )
 
 
-@router.post("/refresh", response_model=TokenPair)
+@router.post(
+    "/refresh",
+    response_model=TokenPair,
+    dependencies=[Depends(rate_limit_auth)],
+)
 async def refresh(
     payload: RefreshRequest,
     db: AsyncSession = Depends(get_db),

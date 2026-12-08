@@ -4,9 +4,11 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.permissions import require_roles
 from app.core.tenant_context import TenantContext, get_tenant_context
 from app.database.session import get_db
 from app.models.billing import InvoiceStatus
+from app.models.membership import MembershipRole
 from app.schemas.billing import (
     CreditNoteCreate,
     CreditNoteResponse,
@@ -74,7 +76,9 @@ async def update_draft_invoice(
 async def finalize_invoice(
     invoice_id: uuid.UUID,
     request: Request,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> InvoiceResponse:
     request_id, ip_address = _request_meta(request)
@@ -108,7 +112,9 @@ async def issue_credit_note(
     invoice_id: uuid.UUID,
     payload: CreditNoteCreate,
     request: Request,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> CreditNoteResponse:
     request_id, ip_address = _request_meta(request)

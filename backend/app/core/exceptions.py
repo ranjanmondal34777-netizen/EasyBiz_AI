@@ -1,9 +1,14 @@
+import logging
 from typing import Any, Dict, Optional
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+
+from app.core.logging import sanitize_sensitive_data
+
+_logger = logging.getLogger("easybiz.exceptions")
 
 
 class AppException(Exception):
@@ -15,12 +20,25 @@ class AppException(Exception):
         status_code: int = status.HTTP_400_BAD_REQUEST,
         code: str = "bad_request",
         details: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
         self.code = code
         self.details = details
+        self.headers = headers
+
+
+class RateLimitExceededError(AppException):
+    def __init__(self, retry_after_seconds: int = 60) -> None:
+        super().__init__(
+            message="Rate limit exceeded. Please retry later.",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            code="rate_limit_exceeded",
+            details={"retry_after_seconds": retry_after_seconds},
+            headers={"Retry-After": str(retry_after_seconds)},
+        )
 
 
 class UnauthorizedError(AppException):
@@ -86,6 +104,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=_error_body(request, exc.code, exc.message, exc.details),
+            headers=exc.headers,
         )
 
     @app.exception_handler(HTTPException)
@@ -105,9 +124,11 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def validation_exception_handler(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        safe_errors = jsonable_encoder(
-            exc.errors(),
-            custom_encoder={Exception: str},
+        safe_errors = sanitize_sensitive_data(
+            jsonable_encoder(
+                exc.errors(),
+                custom_encoder={Exception: str},
+            )
         )
         return JSONResponse(
             status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
@@ -116,5 +137,24 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "validation_error",
                 "Request validation failed",
                 safe_errors,
+            ),
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        _logger.exception(
+            "Unhandled error on %s %s: %s",
+            request.method,
+            request.url.path,
+            exc,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content=_error_body(
+                request,
+                "internal_server_error",
+                "An unexpected internal error occurred.",
             ),
         )

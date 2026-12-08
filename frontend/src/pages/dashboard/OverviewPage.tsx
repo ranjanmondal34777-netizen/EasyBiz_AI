@@ -1,11 +1,12 @@
 import {
   AlertTriangle,
+  ArrowUpRight,
   Bot,
   FileText,
-  IndianRupee,
-  Package,
   ShoppingCart,
+  Sparkles,
   TrendingUp,
+  Users,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -26,7 +27,7 @@ import type {
   Product,
   Sale,
 } from "../../types/api";
-import { formatDateTimeIST, formatINR } from "../../utils/format";
+import { formatDateTimeIST, formatINR, formatQty } from "../../utils/format";
 import { AIAssistantPage } from "../ai-assistant/AIAssistantPage";
 import { ApprovalsPage } from "../approvals/ApprovalsPage";
 import { BillingPage } from "../billing/BillingPage";
@@ -56,6 +57,7 @@ export function OverviewPage({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [queuedAiPrompt, setQueuedAiPrompt] = useState<string | null>(null);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
 
   const refreshPendingApprovals = useCallback(async () => {
@@ -126,20 +128,35 @@ export function OverviewPage({
 
   const kpis = useMemo(() => {
     const now = new Date();
-    const todaysTotal = recentSales
-      .filter(
-        (s) => s.status === "completed" && isSameISTDate(s.created_at, now)
-      )
-      .reduce((acc, s) => acc + Number(s.total_amount), 0);
-
-    const lowStockCount = products.filter((p) => p.is_low_stock).length;
+    const todaysCompleted = recentSales.filter(
+      (s) => s.status === "completed" && isSameISTDate(s.created_at, now)
+    );
+    const todaysTotal = todaysCompleted.reduce(
+      (acc, s) => acc + Number(s.total_amount),
+      0
+    );
+    const lowStockItems = products.filter((p) => p.is_low_stock);
 
     return {
       todaysSales: todaysTotal,
+      todaysBillsCount: todaysCompleted.length,
       totalProducts: products.length,
-      lowStockCount,
+      lowStockCount: lowStockItems.length,
     };
   }, [products, recentSales]);
+
+  const shelfHighlightItems = useMemo(() => {
+    const lowFirst = [...products].sort((a, b) => {
+      if (a.is_low_stock !== b.is_low_stock) return a.is_low_stock ? -1 : 1;
+      return Number(a.current_stock) - Number(b.current_stock);
+    });
+    return lowFirst.slice(0, 5);
+  }, [products]);
+
+  const openAiWithPrompt = (prompt: string) => {
+    setQueuedAiPrompt(prompt);
+    setActiveSection("ai-assistant");
+  };
 
   const renderContent = () => {
     if (activeSection === "inventory") return <InventoryPage />;
@@ -152,6 +169,8 @@ export function OverviewPage({
     if (activeSection === "ai-assistant")
       return (
         <AIAssistantPage
+          initialPrompt={queuedAiPrompt}
+          onInitialPromptConsumed={() => setQueuedAiPrompt(null)}
           onApprovalChanged={refreshPendingApprovals}
           onOpenApprovals={() => setActiveSection("approvals")}
         />
@@ -163,30 +182,30 @@ export function OverviewPage({
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
+            <h2 className="text-xl font-extrabold tracking-tight text-[#24123A] sm:text-2xl">
               Business Overview
             </h2>
-            <p className="mt-0.5 text-sm text-slate-500">
+            <p className="mt-0.5 text-sm text-slate-600">
               {business
                 ? `${business.name} · ${business.business_type} · GSTIN: ${
                     business.gstin ?? "Not set"
                   }`
-                : "Operations & Finance Dashboard"}
+                : "Operations, GST Billing & AI Store Copilot"}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setAiDrawerOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#24123A]/15 bg-white px-3.5 py-2 text-sm font-bold text-[#24123A] shadow-sm transition hover:bg-[#FFF4E0]"
             >
-              <Bot className="h-4 w-4" />
+              <Bot className="h-4 w-4 text-[#1F7A5A]" />
               Ask AI
             </button>
             <button
               type="button"
               onClick={() => setActiveSection("billing")}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#24123A]/15 bg-white px-3.5 py-2 text-sm font-bold text-[#24123A] shadow-sm transition hover:bg-[#FFF4E0]"
             >
               <FileText className="h-4 w-4" />
               New Tax Invoice
@@ -194,139 +213,220 @@ export function OverviewPage({
             <button
               type="button"
               onClick={() => setActiveSection("sales")}
-              className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#24123A] px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-[#3A2159]"
             >
-              <ShoppingCart className="h-4 w-4" />
+              <ShoppingCart className="h-4 w-4 text-[#FFD76A]" />
               Open Quick POS
             </button>
           </div>
         </div>
 
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="rounded-2xl border border-[#FF5C8A]/40 bg-[#FF5C8A]/10 px-4 py-3 text-sm font-medium text-[#9F1239]">
             {error}
           </div>
         )}
 
         {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
-                className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white"
+                className="h-32 animate-pulse rounded-3xl border border-[#24123A]/10 bg-white"
               />
             ))}
           </div>
         ) : (
           <>
-            {/* KPI Summary Cards */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <IndianRupee className="h-4 w-4 text-emerald-600" />
-                  Today&apos;s POS Sales
+            {/* Top 4 KPI Cards */}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-3xl border border-[#24123A]/10 bg-white p-5 shadow-sm">
+                <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <span>Today&apos;s Sales</span>
+                  <TrendingUp className="h-4 w-4 text-[#1F7A5A]" />
                 </div>
-                <p className="mt-2 text-2xl font-bold text-slate-900">
+                <p className="mt-2 text-2xl font-extrabold tabular-nums text-[#24123A]">
                   {formatINR(kpis.todaysSales)}
                 </p>
-                <p className="mt-1 text-xs text-slate-500">IST (Asia/Kolkata)</p>
+                <p className="mt-1 text-xs font-medium text-[#1F7A5A]">
+                  {kpis.todaysBillsCount} bill(s) completed today (IST)
+                </p>
               </div>
 
               <button
                 type="button"
                 onClick={() => setActiveSection("finance")}
-                className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-brand-500"
+                className="rounded-3xl border border-[#24123A]/10 bg-white p-5 text-left shadow-sm transition hover:border-[#24123A]/30"
               >
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <FileText className="h-4 w-4 text-blue-600" />
-                  Outstanding Receivables
+                <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <span>Receivables</span>
+                  <Users className="h-4 w-4 text-[#2457FF]" />
                 </div>
-                <p className="mt-2 text-2xl font-bold text-slate-900">
+                <p className="mt-2 text-2xl font-extrabold tabular-nums text-[#24123A]">
                   {formatINR(report?.receivables.total_outstanding ?? 0)}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  {report?.receivables.open_invoices_count ?? 0} open invoice(s)
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveSection("finance")}
-                className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-brand-500"
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <TrendingUp className="h-4 w-4 text-brand-600" />
-                  Net Profit (Ledger)
-                </div>
-                <p className="mt-2 text-2xl font-bold text-slate-900">
+                  {report?.receivables.open_invoices_count ?? 0} open invoice(s) · Net Profit{" "}
                   {formatINR(report?.profit_and_loss.net_profit ?? 0)}
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Expenses: {formatINR(report?.profit_and_loss.total_expenses ?? 0)}
-                </p>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveSection("inventory")}
-                className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-brand-500"
+                className="rounded-3xl border border-[#24123A]/10 bg-white p-5 text-left shadow-sm transition hover:border-[#FF5C8A]/60"
               >
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <Package className="h-4 w-4 text-indigo-600" />
-                  Total Products
+                <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <span>Low-Stock Items</span>
+                  <AlertTriangle className="h-4 w-4 text-[#FF5C8A]" />
                 </div>
-                <p className="mt-2 text-2xl font-bold text-slate-900">
-                  {kpis.totalProducts}
+                <p className="mt-2 text-2xl font-extrabold tabular-nums text-[#24123A]">
+                  {kpis.lowStockCount} SKUs
                 </p>
-                <p className="mt-1 text-xs text-brand-600">Manage catalog →</p>
+                <p className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#9F1239]">
+                  {kpis.totalProducts} total products · Inspect shelf stock{" "}
+                  <ArrowUpRight className="h-3 w-3" />
+                </p>
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveSection("inventory")}
-                className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-amber-500"
+                onClick={() => setActiveSection("approvals")}
+                className="rounded-3xl border border-[#24123A]/10 bg-[#FFF4E0] p-5 text-left shadow-sm transition hover:bg-[#FFE9C4]"
               >
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <AlertTriangle className="h-4 w-4 text-amber-600" />
-                  Low-Stock Alerts
+                <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-[#24123A]/70">
+                  <span>AI Approval Queue</span>
+                  <Sparkles className="h-4 w-4 text-[#24123A]" />
                 </div>
-                <p
-                  className={`mt-2 text-2xl font-bold ${
-                    kpis.lowStockCount > 0 ? "text-amber-600" : "text-slate-900"
-                  }`}
+                <p className="mt-2 text-2xl font-extrabold tabular-nums text-[#24123A]">
+                  {pendingApprovalsCount} Waiting
+                </p>
+                <p className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#24123A] underline">
+                  Net GST: {formatINR(report?.gst_summary.net_gst_liability ?? 0)}{" "}
+                  <ArrowUpRight className="h-3 w-3" />
+                </p>
+              </button>
+            </div>
+
+            {/* 2-Column Split: Shelves Needing Attention + Multi-Agent AI Store Manager */}
+            <div className="grid gap-6 lg:grid-cols-12">
+              <section className="rounded-3xl border border-[#24123A]/10 bg-white p-6 shadow-sm lg:col-span-7">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-base font-extrabold text-[#24123A]">
+                      Shelves Needing Attention
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Live inventory sorted by low-stock alert status
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection("inventory")}
+                    className="text-xs font-bold text-[#24123A] hover:underline"
+                  >
+                    All stock →
+                  </button>
+                </div>
+
+                {shelfHighlightItems.length === 0 ? (
+                  <div className="py-10 text-center text-sm text-slate-500">
+                    No products in catalog yet. Add products in Inventory to track stock levels.
+                  </div>
+                ) : (
+                  <div className="mt-4 divide-y divide-slate-100">
+                    {shelfHighlightItems.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-4 py-3.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-[#24123A]">
+                            {item.name}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            SKU: {item.sku} · Reorder at{" "}
+                            {formatQty(item.reorder_level)} {item.unit_symbol}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${
+                              item.is_low_stock
+                                ? "bg-[#FF5C8A]/15 text-[#9F1239]"
+                                : "bg-[#2EC4A6]/15 text-[#147A65]"
+                            }`}
+                          >
+                            {formatQty(item.current_stock)} {item.unit_symbol}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setActiveSection("inventory")}
+                            className="rounded-xl border border-slate-200 px-2.5 py-1 text-xs font-bold text-[#24123A] hover:bg-[#FFF4E0]"
+                          >
+                            Manage
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="flex flex-col justify-between rounded-3xl bg-[#24123A] p-6 text-white shadow-lg lg:col-span-5">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-[#FFD76A]">
+                    <Bot className="h-3.5 w-3.5" /> Multi-Agent Store Manager
+                  </span>
+                  <h3 className="mt-4 text-xl font-extrabold leading-snug">
+                    Ask your shop anything in plain language.
+                  </h3>
+                  <p className="mt-2 text-sm text-white/80">
+                    Your AI agents check stock, GST bills, and customer dues—and always wait for
+                    your approval before placing supplier orders.
+                  </p>
+
+                  <div className="mt-5 space-y-2">
+                    {[
+                      "What is running low right now?",
+                      "Check low stock and propose a purchase order",
+                      "Who has unpaid invoices?",
+                    ].map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => openAiWithPrompt(prompt)}
+                        className="flex w-full items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5 text-left text-xs font-semibold transition hover:bg-white/15"
+                      >
+                        <span>{prompt}</span>
+                        <ArrowUpRight className="h-4 w-4 shrink-0 text-[#FFD76A]" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveSection("ai-assistant")}
+                  className="mt-6 w-full rounded-xl bg-[#FFD76A] py-3 text-center text-sm font-bold text-[#24123A] transition hover:bg-[#FFC93C]"
                 >
-                  {kpis.lowStockCount}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  At or below reorder level
-                </p>
-              </button>
-
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Net GST Liability
-                </div>
-                <p className="mt-2 text-2xl font-bold text-slate-900">
-                  {formatINR(report?.gst_summary.net_gst_liability ?? 0)}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Role: {business?.role ?? "—"} · {business?.currency ?? "INR"}
-                </p>
-              </div>
+                  Open AI Business Assistant
+                </button>
+              </section>
             </div>
 
             {/* Recent Sales List */}
-            <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                <h3 className="text-sm font-semibold text-slate-900">
+            <div className="overflow-hidden rounded-3xl border border-[#24123A]/10 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                <h3 className="text-base font-extrabold text-[#24123A]">
                   Recent Sales
                 </h3>
                 <button
                   type="button"
                   onClick={() => setActiveSection("sales")}
-                  className="text-xs font-medium text-brand-600 hover:underline"
+                  className="text-xs font-bold text-[#24123A] hover:underline"
                 >
-                  View all in Sales →
+                  View all in POS →
                 </button>
               </div>
 
@@ -339,13 +439,13 @@ export function OverviewPage({
                   {recentSales.slice(0, 6).map((sale) => (
                     <div
                       key={sale.id}
-                      className="flex items-center justify-between px-5 py-3 text-sm"
+                      className="flex items-center justify-between px-6 py-3.5 text-sm hover:bg-[#FFFDF7]"
                     >
                       <div>
-                        <p className="font-mono text-xs font-semibold text-slate-900">
+                        <p className="font-mono text-xs font-bold text-[#24123A]">
                           {sale.sale_number} ·{" "}
-                          <span className="font-sans font-normal text-slate-600">
-                            {sale.customer_name ?? "Walk-in"}
+                          <span className="font-sans font-medium text-slate-600">
+                            {sale.customer_name ?? "Walk-in Customer"}
                           </span>
                         </p>
                         <p className="text-xs text-slate-400">
@@ -354,14 +454,14 @@ export function OverviewPage({
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="font-semibold text-slate-900">
+                        <p className="font-extrabold tabular-nums text-[#24123A]">
                           {formatINR(sale.total_amount)}
                         </p>
                         <span
-                          className={`text-[11px] font-medium capitalize ${
+                          className={`text-[11px] font-bold capitalize ${
                             sale.status === "refunded"
-                              ? "text-red-600"
-                              : "text-emerald-600"
+                              ? "text-[#9F1239]"
+                              : "text-[#147A65]"
                           }`}
                         >
                           {sale.status}
@@ -383,17 +483,18 @@ export function OverviewPage({
       activeSection={activeSection}
       onSelectSection={setActiveSection}
       pendingApprovalsCount={pendingApprovalsCount}
+      lowStockCount={kpis.lowStockCount}
     >
       {renderContent()}
 
       {aiDrawerOpen && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/40">
-          <div className="flex h-full w-full max-w-xl flex-col bg-slate-50 p-4 shadow-2xl sm:p-5">
+        <div className="fixed inset-0 z-40 flex justify-end bg-[#24123A]/40">
+          <div className="flex h-full w-full max-w-xl flex-col bg-[#FFFDF7] p-4 shadow-2xl sm:p-5">
             <div className="mb-2 flex justify-end">
               <button
                 type="button"
                 onClick={() => setAiDrawerOpen(false)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#24123A]/15 bg-white px-3 py-1.5 text-xs font-bold text-[#24123A] hover:bg-[#FFF4E0]"
               >
                 <X className="h-4 w-4" />
                 Close

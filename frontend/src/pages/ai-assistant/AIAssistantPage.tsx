@@ -60,6 +60,8 @@ interface ChatTurn {
 
 interface AIAssistantPageProps {
   compact?: boolean;
+  initialPrompt?: string | null;
+  onInitialPromptConsumed?: () => void;
   onApprovalChanged?: () => void;
   onOpenApprovals?: () => void;
 }
@@ -97,6 +99,8 @@ function renderFormattedReply(text: string) {
 
 export function AIAssistantPage({
   compact = false,
+  initialPrompt = null,
+  onInitialPromptConsumed,
   onApprovalChanged,
   onOpenApprovals,
 }: AIAssistantPageProps) {
@@ -153,7 +157,7 @@ export function AIAssistantPage({
     }
   };
 
-  const sendMessage = async (text: string) => {
+  const sendMessage = useCallback(async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
 
@@ -176,7 +180,15 @@ export function AIAssistantPage({
     } finally {
       setSending(false);
     }
-  };
+  }, [conversationId, sending]);
+
+  useEffect(() => {
+    if (initialPrompt && initialPrompt.trim() && !sending) {
+      const promptToRun = initialPrompt;
+      onInitialPromptConsumed?.();
+      sendMessage(promptToRun);
+    }
+  }, [initialPrompt, onInitialPromptConsumed, sending, sendMessage]);
 
   const triggerWorkflow = async (
     wfId: (typeof WORKFLOW_ACTIONS)[number]["id"],

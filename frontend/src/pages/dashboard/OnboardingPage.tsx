@@ -50,16 +50,16 @@ export function OnboardingPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <div className="flex min-h-screen items-center justify-center bg-[#FFFDF7] px-4 py-12 font-['Inter',sans-serif] text-[#24123A]">
+      <div className="w-full max-w-lg rounded-3xl border border-[#24123A]/10 bg-white p-6 shadow-xl shadow-[#24123A]/10 sm:p-8">
         <div className="mb-6">
-          <span className="inline-flex items-center rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700">
+          <span className="inline-flex items-center rounded-full bg-[#FFF4E0] px-3 py-1 text-xs font-bold text-[#24123A]">
             Workspace Setup
           </span>
-          <h1 className="mt-2 text-2xl font-bold text-slate-900">
+          <h1 className="mt-3 text-2xl font-extrabold text-[#24123A]">
             Set up your business
           </h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-slate-600">
             Creates your multi-tenant business workspace, default branch, and owner
             membership (INR · Asia/Kolkata).
           </p>
@@ -161,7 +161,7 @@ export function OnboardingPage() {
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+              className="flex-1 rounded-xl bg-[#24123A] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#3A2159] disabled:opacity-60"
             >
               {loading ? "Creating workspace..." : "Create Business Workspace"}
             </button>

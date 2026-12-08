@@ -16,6 +16,18 @@ from app.core.tenant_context import TenantContext
 
 IST = ZoneInfo("Asia/Kolkata")
 
+WORKFLOW_AGENTS: Dict[str, List[str]] = {
+    "low_stock_purchasing": ["inventory_agent", "sales_agent", "supplier_agent"],
+    "daily_report": ["sales_agent", "finance_agent", "bi_agent"],
+    "customer_retention": ["customer_agent", "marketing_agent"],
+    "profit_decline": [
+        "finance_agent",
+        "sales_agent",
+        "inventory_agent",
+        "bi_agent",
+    ],
+}
+
 
 def _build_cards_for_agent(
     agent_slug: str, tool_results: Dict[str, Dict[str, Any]]
@@ -106,6 +118,82 @@ def _build_cards_for_agent(
             }
         )
 
+    elif agent_slug == "supplier_agent":
+        prop = tool_results.get("propose_purchase_order", {})
+        comp = tool_results.get("compare_supplier_prices", {})
+        payload = prop.get("proposed_payload", {})
+        cards.append(
+            {
+                "type": "supplier_procurement",
+                "title": "Supplier & Replenishment Proposal",
+                "metrics": [
+                    {
+                        "label": "Compared SKUs",
+                        "value": str(comp.get("compared_products_count", 0)),
+                    },
+                    {
+                        "label": "Proposal Ready",
+                        "value": "Pending Approval" if prop.get("has_proposal") else "None",
+                    },
+                    {
+                        "label": "Estimated PO Total",
+                        "value": f"₹{payload.get('estimated_total', '0.00')}",
+                    },
+                ],
+                "items": payload.get("items", [])[:6],
+            }
+        )
+
+    elif agent_slug == "customer_agent":
+        inact = tool_results.get("get_inactive_customers", {})
+        cards.append(
+            {
+                "type": "customer_retention",
+                "title": "Customer Inactivity Insights",
+                "metrics": [
+                    {
+                        "label": "Threshold",
+                        "value": f"{inact.get('inactive_days_threshold', 30)} days",
+                    },
+                    {
+                        "label": "Inactive Customers",
+                        "value": str(inact.get("inactive_count", 0)),
+                    },
+                ],
+                "items": inact.get("customers", [])[:6],
+            }
+        )
+
+    elif agent_slug == "bi_agent":
+        perf = tool_results.get("compare_period_performance", {})
+        curr = perf.get("current_period", {})
+        deltas = perf.get("deltas", {})
+        cards.append(
+            {
+                "type": "bi_comparison",
+                "title": f"BI Period Comparison ({perf.get('window_days', 7)}d)",
+                "metrics": [
+                    {
+                        "label": "Current Sales",
+                        "value": f"₹{curr.get('sales_inr', '0.00')}",
+                    },
+                    {
+                        "label": "Sales Delta",
+                        "value": f"₹{deltas.get('sales_delta_inr', '0.00')}",
+                    },
+                    {
+                        "label": "Gross Margin",
+                        "value": f"₹{curr.get('gross_margin_inr', '0.00')}",
+                    },
+                    {
+                        "label": "Margin Delta",
+                        "value": f"₹{deltas.get('gross_margin_delta_inr', '0.00')}",
+                    },
+                ],
+                "items": [],
+            }
+        )
+
     return cards
 
 
@@ -158,6 +246,48 @@ def _build_deterministic_fallback_reply(
             f"30-day total ₹{sal.get('period_sales_inr', '0.00')}."
         )
 
+    if "supplier_agent" in agent_outputs:
+        sup = agent_outputs["supplier_agent"].get("propose_purchase_order", {})
+        if sup.get("has_proposal"):
+            lines.append(
+                f"\n**Supplier Proposal (Awaiting Approval):** {sup.get('summary')}"
+            )
+        else:
+            lines.append(
+                f"\n**Supplier Agent:** {sup.get('reason', 'No PO proposal generated.')}"
+            )
+
+    if "customer_agent" in agent_outputs:
+        cust = agent_outputs["customer_agent"].get("get_inactive_customers", {})
+        lines.append(
+            f"\n**Customer Retention:** {cust.get('inactive_count', 0)} inactive customer(s) "
+            f"(no purchase in {cust.get('inactive_days_threshold', 30)}+ days)."
+        )
+
+    if "marketing_agent" in agent_outputs:
+        mkt = agent_outputs["marketing_agent"].get("propose_retention_campaign", {})
+        if mkt.get("has_proposal"):
+            lines.append(
+                f"\n**Marketing Proposal (Awaiting Approval):** {mkt.get('summary')}"
+            )
+        else:
+            lines.append(
+                f"\n**Marketing Agent:** {mkt.get('reason', 'No campaign drafted.')}"
+            )
+
+    if "bi_agent" in agent_outputs:
+        bi = agent_outputs["bi_agent"]
+        perf = bi.get("compare_period_performance", {})
+        drv = bi.get("analyze_profit_drivers", {})
+        deltas = perf.get("deltas", {})
+        lines.append(
+            f"\n**BI Analysis:** Sales delta ₹{deltas.get('sales_delta_inr', '0.00')}, "
+            f"Expenses delta ₹{deltas.get('expenses_delta_inr', '0.00')}, "
+            f"Gross margin delta ₹{deltas.get('gross_margin_delta_inr', '0.00')}."
+        )
+        for d in drv.get("drivers_and_hypotheses", []):
+            lines.append(f"- {d}")
+
     return "\n".join(lines)
 
 
@@ -168,9 +298,21 @@ def build_agent_graph(
     llm: LLMAdapter,
     registry: AgentToolRegistry,
 ):
-    """Build and compile the 3-node LangGraph workflow for Phase 4."""
+    """Build and compile the 3-node LangGraph workflow for Phases 4 & 5."""
 
     async def executive_router(state: AgentGraphState) -> Dict[str, Any]:
+        wf = state.get("workflow_name")
+        if wf and wf in WORKFLOW_AGENTS:
+            permitted_set = set(state["permitted_agents"])
+            selected = [a for a in WORKFLOW_AGENTS[wf] if a in permitted_set]
+            return {
+                "selected_agents": selected,
+                "router_reasoning": f"Prebuilt workflow '{wf}' triggered.",
+                "usage_events": list(state.get("usage_events", [])),
+                "used_fallback": False,
+                "error_message": None,
+            }
+
         route_res = await llm.route_intent(
             user_message=state["user_message"],
             permitted_agents=state["permitted_agents"],
@@ -200,22 +342,46 @@ def build_agent_graph(
         task_records: List[Dict[str, Any]] = []
         tool_traces: List[Dict[str, Any]] = []
         cards: List[Dict[str, Any]] = []
+        pending_proposals: List[Dict[str, Any]] = []
 
-        agent_tool_plan = {
+        wf_params = state.get("workflow_params") or {}
+        inactive_days = int(wf_params.get("inactive_days", 30))
+
+        agent_tool_plan: Dict[str, List[tuple[str, Dict[str, Any]]]] = {
             "inventory_agent": [
-                "get_low_stock_products",
-                "get_stock_summary",
-                "get_recent_stock_movements",
+                ("get_low_stock_products", {}),
+                ("get_stock_summary", {}),
+                ("get_recent_stock_movements", {}),
             ],
             "finance_agent": [
-                "get_financial_summary",
-                "get_outstanding_receivables",
-                "get_gst_tax_summary",
-                "get_recent_expenses",
+                ("get_financial_summary", {}),
+                ("get_outstanding_receivables", {}),
+                ("get_gst_tax_summary", {}),
+                ("get_recent_expenses", {}),
             ],
             "sales_agent": [
-                "get_sales_overview",
-                "get_top_selling_products",
+                ("get_sales_overview", {}),
+                ("get_top_selling_products", {}),
+            ],
+            "supplier_agent": [
+                ("compare_supplier_prices", {}),
+                ("propose_purchase_order", {}),
+            ],
+            "customer_agent": [
+                ("get_inactive_customers", {"inactive_days": inactive_days}),
+            ],
+            "marketing_agent": [
+                (
+                    "propose_retention_campaign",
+                    {
+                        "inactive_days": inactive_days,
+                        "offer_text": wf_params.get("offer_text"),
+                    },
+                ),
+            ],
+            "bi_agent": [
+                ("compare_period_performance", {"days": int(wf_params.get("days", 7))}),
+                ("analyze_profit_drivers", {"days": int(wf_params.get("days", 30))}),
             ],
         }
 
@@ -224,32 +390,41 @@ def build_agent_graph(
             allowed_specs = {
                 s.name: s for s in registry.tools_for_agent(agent_slug, tenant.role)
             }
-            planned_names = [
-                name
-                for name in agent_tool_plan.get(agent_slug, [])
+            planned = [
+                (name, args)
+                for name, args in agent_tool_plan.get(agent_slug, [])
                 if name in allowed_specs
             ]
 
             per_agent_results: Dict[str, Any] = {}
-            per_agent_traces: List[Dict[str, Any]] = []
-            for tool_name in planned_names:
+            for tool_name, raw_args in planned:
                 outcome = await registry.execute(
                     tool_name=tool_name,
                     tenant=tenant,
                     db=db,
-                    raw_args={},
+                    raw_args=raw_args,
                 )
                 per_agent_results[tool_name] = outcome.output
-                trace = {
-                    "agent_slug": agent_slug,
-                    "tool_name": outcome.tool_name,
-                    "input_args": outcome.input_args,
-                    "output_summary": outcome.output,
-                    "duration_ms": outcome.duration_ms,
-                    "status": outcome.status,
-                }
-                per_agent_traces.append(trace)
-                tool_traces.append(trace)
+                tool_traces.append(
+                    {
+                        "agent_slug": agent_slug,
+                        "tool_name": outcome.tool_name,
+                        "input_args": outcome.input_args,
+                        "output_summary": outcome.output,
+                        "duration_ms": outcome.duration_ms,
+                        "status": outcome.status,
+                    }
+                )
+                if outcome.status == "success" and outcome.output.get("has_proposal"):
+                    pending_proposals.append(
+                        {
+                            "requested_by_agent": agent_slug,
+                            "action_type": outcome.output["action_type"],
+                            "title": outcome.output["title"],
+                            "summary": outcome.output["summary"],
+                            "proposed_payload": outcome.output["proposed_payload"],
+                        }
+                    )
 
             completed = datetime.now(timezone.utc)
             agent_outputs[agent_slug] = per_agent_results
@@ -270,6 +445,7 @@ def build_agent_graph(
             "task_records": task_records,
             "tool_traces": tool_traces,
             "cards": cards,
+            "pending_proposals": pending_proposals,
         }
 
     async def executive_synthesizer(state: AgentGraphState) -> Dict[str, Any]:
@@ -281,7 +457,8 @@ def build_agent_graph(
             f"Business Role: {tenant.role.value}\n"
             f"User request:\n{wrap_untrusted_block('user_message', state['user_message'])}\n\n"
             f"Verified tool outputs:\n{wrap_untrusted_block('tool_outputs', state['agent_outputs'])}\n\n"
-            "Write a concise, well-structured answer in INR (₹) separating measured facts from recommendations."
+            "Write a concise, well-structured answer in INR (₹) separating measured facts from hypotheses/recommendations. "
+            "If a proposal was created (Purchase Order or Marketing Campaign), state clearly that it is Pending Human Approval and has NOT been executed yet."
         )
 
         synth_res = await llm.synthesize(

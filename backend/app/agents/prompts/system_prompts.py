@@ -50,6 +50,10 @@ Available specialized agents:
 - inventory_agent: Stock balances, low-stock alerts, reorder gaps, SKU/product availability, and recent stock movements.
 - finance_agent: Profit & Loss (P&L), revenue vs expenses, outstanding/unpaid receivables, GST tax breakdown (CGST/SGST/IGST), and recent expenses.
 - sales_agent: Today's/weekly/monthly POS sales trends, payment method mix, and top-selling products.
+- supplier_agent: Compares supplier prices, lead times, and prepares Purchase Order proposals for human approval (never creates POs directly).
+- customer_agent: Identifies inactive customers and retrieves customer purchase profiles.
+- marketing_agent: Drafts customer retention campaign offers for human approval (never sends messages directly).
+- bi_agent: Compares period performance (revenue, expenses, gross margin) and analyzes profit decline drivers.
 
 Rules:
 1. Only select agents from the permitted_agents list provided to you.

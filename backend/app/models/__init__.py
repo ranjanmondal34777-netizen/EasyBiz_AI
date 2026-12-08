@@ -1,4 +1,5 @@
 from app.models.agents import (
+    AgentApproval,
     AgentDefinition,
     AgentMemory,
     AgentRun,
@@ -6,6 +7,10 @@ from app.models.agents import (
     AgentTask,
     AgentToolCall,
     AIUsage,
+    ApprovalActionType,
+    ApprovalStatus,
+    IdempotencyRecord,
+    NotificationEvent,
 )
 from app.models.audit_log import AuditLog
 from app.models.billing import (
@@ -38,6 +43,13 @@ from app.models.inventory import (
 )
 from app.models.membership import Membership, MembershipRole
 from app.models.parties import Customer, CustomerAddress, Supplier
+from app.models.procurement import (
+    PurchaseOrder,
+    PurchaseOrderItem,
+    PurchaseOrderStatus,
+    SupplierProduct,
+    SupplierQuotation,
+)
 from app.models.sales import PaymentMethod, Refund, Sale, SaleItem, SaleStatus
 from app.models.user import User
 
@@ -45,12 +57,15 @@ __all__ = [
     "AIUsage",
     "Account",
     "AccountType",
+    "AgentApproval",
     "AgentDefinition",
     "AgentMemory",
     "AgentRun",
     "AgentRunStatus",
     "AgentTask",
     "AgentToolCall",
+    "ApprovalActionType",
+    "ApprovalStatus",
     "AuditLog",
     "Branch",
     "Business",
@@ -61,6 +76,7 @@ __all__ = [
     "DebitNote",
     "Expense",
     "FinancialPeriod",
+    "IdempotencyRecord",
     "Invoice",
     "InvoiceItem",
     "InvoicePaymentMethod",
@@ -71,10 +87,14 @@ __all__ = [
     "Membership",
     "MembershipRole",
     "MovementType",
+    "NotificationEvent",
     "Payment",
     "PaymentMethod",
     "PricingMode",
     "Product",
+    "PurchaseOrder",
+    "PurchaseOrderItem",
+    "PurchaseOrderStatus",
     "Refund",
     "Sale",
     "SaleItem",
@@ -82,6 +102,8 @@ __all__ = [
     "StockBalance",
     "StockMovement",
     "Supplier",
+    "SupplierProduct",
+    "SupplierQuotation",
     "Unit",
     "User",
     "Warehouse",

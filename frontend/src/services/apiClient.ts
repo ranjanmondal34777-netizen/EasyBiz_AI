@@ -4,10 +4,12 @@ import { useAuthStore } from "../stores/authStore";
 import type {
   Account,
   AccountType,
+  AgentApproval,
   AgentDefinition,
   AgentRunDetail,
   AIChatResponse,
   AIStatusResponse,
+  ApprovalStatus,
   AuthResponse,
   BusinessDetail,
   BusinessSummary,
@@ -26,12 +28,15 @@ import type {
   InvoicePaymentMethod,
   InvoiceStatus,
   JournalEntry,
+  NotificationEvent,
   Product,
+  PurchaseOrder,
   Sale,
   StockBalance,
   StockMovement,
   StockMovementCreatePayload,
   Supplier,
+  SupplierProduct,
   TokenPair,
   Unit,
   Warehouse,
@@ -451,6 +456,100 @@ export const aiApi = {
   },
   getRunDetail: async (runId: string): Promise<AgentRunDetail> => {
     const res = await apiClient.get<AgentRunDetail>(`/agents/runs/${runId}`);
+    return res.data;
+  },
+  runWorkflow: async (
+    workflow:
+      | "low-stock-purchasing"
+      | "daily-report"
+      | "customer-retention"
+      | "profit-decline",
+    params?: Record<string, unknown>
+  ): Promise<AIChatResponse> => {
+    const res = await apiClient.post<AIChatResponse>(
+      `/ai/workflows/${workflow}`,
+      params ?? {}
+    );
+    return res.data;
+  },
+};
+
+export const approvalsApi = {
+  list: async (status?: ApprovalStatus): Promise<AgentApproval[]> => {
+    const res = await apiClient.get<AgentApproval[]>("/approvals", {
+      params: status ? { status } : undefined,
+    });
+    return res.data;
+  },
+  approve: async (
+    approvalId: string,
+    reviewNotes?: string
+  ): Promise<AgentApproval> => {
+    const res = await apiClient.post<AgentApproval>(
+      `/approvals/${approvalId}/approve`,
+      reviewNotes ? { review_notes: reviewNotes } : {}
+    );
+    return res.data;
+  },
+  reject: async (
+    approvalId: string,
+    reviewNotes?: string
+  ): Promise<AgentApproval> => {
+    const res = await apiClient.post<AgentApproval>(
+      `/approvals/${approvalId}/reject`,
+      reviewNotes ? { review_notes: reviewNotes } : {}
+    );
+    return res.data;
+  },
+  listNotifications: async (): Promise<NotificationEvent[]> => {
+    const res = await apiClient.get<NotificationEvent[]>(
+      "/approvals/notifications"
+    );
+    return res.data;
+  },
+};
+
+export const procurementApi = {
+  listPurchaseOrders: async (): Promise<PurchaseOrder[]> => {
+    const res = await apiClient.get<PurchaseOrder[]>("/purchase-orders");
+    return res.data;
+  },
+  createPurchaseOrder: async (payload: {
+    supplier_id: string;
+    notes?: string;
+    items: { product_id: string; quantity: string; unit_cost?: string }[];
+  }): Promise<PurchaseOrder> => {
+    const res = await apiClient.post<PurchaseOrder>("/purchase-orders", payload);
+    return res.data;
+  },
+  receivePurchaseOrder: async (poId: string): Promise<PurchaseOrder> => {
+    const res = await apiClient.post<PurchaseOrder>(
+      `/purchase-orders/${poId}/receive`
+    );
+    return res.data;
+  },
+  listSupplierProducts: async (
+    supplierId: string
+  ): Promise<SupplierProduct[]> => {
+    const res = await apiClient.get<SupplierProduct[]>(
+      `/suppliers/${supplierId}/products`
+    );
+    return res.data;
+  },
+  linkSupplierProduct: async (
+    supplierId: string,
+    payload: {
+      product_id: string;
+      supplier_sku?: string;
+      unit_cost: string;
+      lead_time_days: number;
+      is_preferred: boolean;
+    }
+  ): Promise<SupplierProduct> => {
+    const res = await apiClient.post<SupplierProduct>(
+      `/suppliers/${supplierId}/products`,
+      payload
+    );
     return res.data;
   },
 };

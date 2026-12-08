@@ -50,6 +50,14 @@ export function App() {
             </RequireBusiness>
           }
         />
+        <Route
+          path="/approvals"
+          element={
+            <RequireBusiness>
+              <OverviewPage initialSection="approvals" />
+            </RequireBusiness>
+          }
+        />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </BrowserRouter>

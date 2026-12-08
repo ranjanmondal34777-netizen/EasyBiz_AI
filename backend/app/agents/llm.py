@@ -74,12 +74,55 @@ def heuristic_route_agents(
     msg = user_message.lower()
     selected: List[str] = []
 
+    # Workflow A: Low-stock purchasing / reorder PO
+    if any(
+        kw in msg
+        for kw in ("reorder", "purchase order", "draft po", "replenish", "supplier")
+    ):
+        for candidate in ("inventory_agent", "sales_agent", "supplier_agent"):
+            if candidate in permitted_agents:
+                selected.append(candidate)
+
+    # Workflow D: Profit decline analysis
+    elif any(
+        kw in msg
+        for kw in ("profit drop", "profit decline", "why did my profit", "margin")
+    ):
+        for candidate in (
+            "finance_agent",
+            "sales_agent",
+            "inventory_agent",
+            "bi_agent",
+        ):
+            if candidate in permitted_agents:
+                selected.append(candidate)
+
+    # Workflow C: Customer retention
+    elif any(
+        kw in msg
+        for kw in ("retention", "inactive customer", "win-back", "campaign", "offer")
+    ):
+        for candidate in ("customer_agent", "marketing_agent"):
+            if candidate in permitted_agents:
+                selected.append(candidate)
+
+    # Workflow B: Daily financial report
+    elif any(
+        kw in msg
+        for kw in ("daily report", "daily financial", "financial brief")
+    ):
+        for candidate in ("sales_agent", "finance_agent", "bi_agent"):
+            if candidate in permitted_agents:
+                selected.append(candidate)
+
+    if selected:
+        return list(dict.fromkeys(selected))
+
     if "inventory_agent" in permitted_agents and any(
         kw in msg
         for kw in (
             "stock",
             "inventory",
-            "reorder",
             "low",
             "sku",
             "product",
@@ -131,13 +174,23 @@ def heuristic_route_agents(
     ):
         selected.append("sales_agent")
 
+    if "customer_agent" in permitted_agents and any(
+        kw in msg for kw in ("customer", "inactive", "buyer")
+    ):
+        selected.append("customer_agent")
+
+    if "bi_agent" in permitted_agents and any(
+        kw in msg for kw in ("compare", "benchmark", "driver", "analysis")
+    ):
+        selected.append("bi_agent")
+
     if not selected:
         for candidate in ("sales_agent", "inventory_agent", "finance_agent"):
             if candidate in permitted_agents:
                 selected.append(candidate)
                 break
 
-    return selected
+    return list(dict.fromkeys(selected))
 
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"

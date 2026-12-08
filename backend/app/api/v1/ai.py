@@ -1,7 +1,7 @@
-from typing import List
+from typing import Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.llm import LLMAdapter, ProviderLLMAdapter
@@ -96,3 +96,75 @@ async def get_agent_run(
     db: AsyncSession = Depends(get_db),
 ) -> AgentRunDetailResponse:
     return await AgentOrchestrator(db).get_run_detail(tenant, run_id)
+
+
+@router.post("/ai/workflows/low-stock-purchasing", response_model=AIChatResponse)
+async def workflow_low_stock_purchasing(
+    request: Request,
+    params: Optional[Dict[str, Any]] = Body(default=None),
+    tenant: TenantContext = Depends(get_tenant_context),
+    llm: LLMAdapter = Depends(get_llm_adapter),
+    db: AsyncSession = Depends(get_db),
+) -> AIChatResponse:
+    request_id, ip_address = _request_meta(request)
+    return await AgentOrchestrator(db, llm=llm).run_workflow(
+        tenant,
+        workflow_name="low_stock_purchasing",
+        params=params,
+        request_id=request_id,
+        ip_address=ip_address,
+    )
+
+
+@router.post("/ai/workflows/daily-report", response_model=AIChatResponse)
+async def workflow_daily_report(
+    request: Request,
+    params: Optional[Dict[str, Any]] = Body(default=None),
+    tenant: TenantContext = Depends(get_tenant_context),
+    llm: LLMAdapter = Depends(get_llm_adapter),
+    db: AsyncSession = Depends(get_db),
+) -> AIChatResponse:
+    request_id, ip_address = _request_meta(request)
+    return await AgentOrchestrator(db, llm=llm).run_workflow(
+        tenant,
+        workflow_name="daily_report",
+        params=params,
+        request_id=request_id,
+        ip_address=ip_address,
+    )
+
+
+@router.post("/ai/workflows/customer-retention", response_model=AIChatResponse)
+async def workflow_customer_retention(
+    request: Request,
+    params: Optional[Dict[str, Any]] = Body(default=None),
+    tenant: TenantContext = Depends(get_tenant_context),
+    llm: LLMAdapter = Depends(get_llm_adapter),
+    db: AsyncSession = Depends(get_db),
+) -> AIChatResponse:
+    request_id, ip_address = _request_meta(request)
+    return await AgentOrchestrator(db, llm=llm).run_workflow(
+        tenant,
+        workflow_name="customer_retention",
+        params=params,
+        request_id=request_id,
+        ip_address=ip_address,
+    )
+
+
+@router.post("/ai/workflows/profit-decline", response_model=AIChatResponse)
+async def workflow_profit_decline(
+    request: Request,
+    params: Optional[Dict[str, Any]] = Body(default=None),
+    tenant: TenantContext = Depends(get_tenant_context),
+    llm: LLMAdapter = Depends(get_llm_adapter),
+    db: AsyncSession = Depends(get_db),
+) -> AIChatResponse:
+    request_id, ip_address = _request_meta(request)
+    return await AgentOrchestrator(db, llm=llm).run_workflow(
+        tenant,
+        workflow_name="profit_decline",
+        params=params,
+        request_id=request_id,
+        ip_address=ip_address,
+    )

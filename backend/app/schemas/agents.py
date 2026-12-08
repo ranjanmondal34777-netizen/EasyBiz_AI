@@ -7,6 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models.agents import AgentRunStatus
 
 
+from app.schemas.approvals import ApprovalResponse
+
+
 class AIChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     conversation_id: Optional[str] = Field(default=None, max_length=120)
@@ -30,6 +33,7 @@ class AIChatResponse(BaseModel):
     reply: str
     agents_used: List[str] = Field(default_factory=list)
     cards: List[AIChatCard] = Field(default_factory=list)
+    approvals_created: List[ApprovalResponse] = Field(default_factory=list)
     used_fallback: bool = False
     provider: str
     total_tokens: int = 0

@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
@@ -23,6 +24,19 @@ class AgentRunStatus(str, enum.Enum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class ApprovalActionType(str, enum.Enum):
+    CREATE_PURCHASE_ORDER = "create_purchase_order"
+    SEND_MARKETING_CAMPAIGN = "send_marketing_campaign"
+    ADJUST_STOCK = "adjust_stock"
+
+
+class ApprovalStatus(str, enum.Enum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXECUTED = "executed"
 
 
 class AgentDefinition(UUIDPrimaryKeyMixin, Base):
@@ -193,17 +207,27 @@ class AgentMemory(UUIDPrimaryKeyMixin, Base):
         nullable=False,
         index=True,
     )
-    user_id: Mapped[uuid.UUID] = mapped_column(
+    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
-    conversation_id: Mapped[str] = mapped_column(
-        String(120), nullable=False, index=True
+    conversation_id: Mapped[Optional[str]] = mapped_column(
+        String(120), nullable=True, index=True
     )
-    role: Mapped[str] = mapped_column(String(24), nullable=False)
-    content: Mapped[str] = mapped_column(Text, nullable=False)
+    role: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    scope: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    key: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
+    value: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -242,3 +266,128 @@ class AIUsage(UUIDPrimaryKeyMixin, Base):
     )
 
     run = relationship("AgentRun", back_populates="usage_records")
+
+
+class AgentApproval(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "agent_approvals"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    agent_run_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("agent_runs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    requested_by_agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    action_type: Mapped[ApprovalActionType] = mapped_column(
+        SAEnum(
+            ApprovalActionType,
+            name="approval_action_type",
+            values_callable=lambda enum_cls: [m.value for m in enum_cls],
+        ),
+        nullable=False,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    proposed_payload: Mapped[Dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    status: Mapped[ApprovalStatus] = mapped_column(
+        SAEnum(
+            ApprovalStatus,
+            name="approval_status",
+            values_callable=lambda enum_cls: [m.value for m in enum_cls],
+        ),
+        nullable=False,
+        default=ApprovalStatus.PENDING,
+        index=True,
+    )
+    reviewed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    review_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    executed_entity_type: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True
+    )
+    executed_entity_id: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=text("CURRENT_TIMESTAMP"),
+        index=True,
+    )
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class IdempotencyRecord(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "idempotency_records"
+    __table_args__ = (
+        UniqueConstraint(
+            "business_id", "idempotency_key", name="uq_idempotency_business_key"
+        ),
+    )
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    endpoint_or_action: Mapped[str] = mapped_column(String(120), nullable=False)
+    response_payload: Mapped[Dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class NotificationEvent(UUIDPrimaryKeyMixin, Base):
+    """Simulated/logged outbound campaign or supplier PO dispatch events."""
+
+    __tablename__ = "notification_events"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    channel: Mapped[str] = mapped_column(String(32), nullable=False, default="whatsapp_simulated")
+    recipient_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    message_body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="logged")
+    reference_type: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    reference_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    payload: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=text("CURRENT_TIMESTAMP"),
+        index=True,
+    )

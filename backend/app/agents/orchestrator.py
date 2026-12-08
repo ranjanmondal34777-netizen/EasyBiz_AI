@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 import uuid
 
 from sqlalchemy import select
@@ -20,6 +20,7 @@ from app.models.agents import (
     AgentTask,
     AgentToolCall,
     AIUsage,
+    ApprovalActionType,
 )
 from app.repositories.audit_repo import AuditRepository
 from app.schemas.agents import (
@@ -36,8 +37,25 @@ from app.schemas.agents import (
     ConversationHistoryResponse,
     ConversationMessageResponse,
 )
+from app.schemas.approvals import ApprovalResponse
+from app.services.approval_service import ApprovalService
 
-DEFAULT_SPECIALIZED_AGENTS = ("inventory_agent", "finance_agent", "sales_agent")
+DEFAULT_SPECIALIZED_AGENTS = (
+    "inventory_agent",
+    "finance_agent",
+    "sales_agent",
+    "supplier_agent",
+    "customer_agent",
+    "marketing_agent",
+    "bi_agent",
+)
+
+WORKFLOW_PROMPTS = {
+    "low_stock_purchasing": "Prepare a reorder Purchase Order proposal for low-stock items.",
+    "daily_report": "Generate today's daily financial report comparing sales, invoices, expenses, and prior period.",
+    "customer_retention": "Identify inactive customers and draft a customer retention campaign proposal.",
+    "profit_decline": "Analyze recent profit decline drivers, expenses, discounts, and stock-outs.",
+}
 
 
 class AgentOrchestrator:
@@ -52,6 +70,7 @@ class AgentOrchestrator:
         self.llm = llm or ProviderLLMAdapter()
         self.registry = registry or build_default_tool_registry()
         self.audit = AuditRepository(db)
+        self.approvals = ApprovalService(db)
 
     def get_ai_status(self) -> AIStatusResponse:
         if isinstance(self.llm, ProviderLLMAdapter):
@@ -85,7 +104,6 @@ class AgentOrchestrator:
         )
         rows = (await self.db.execute(stmt)).scalars().all()
         if not rows:
-            # Fallback if definitions were not seeded
             return [
                 slug
                 for slug in DEFAULT_SPECIALIZED_AGENTS
@@ -98,6 +116,27 @@ class AgentOrchestrator:
             and self.registry.tools_for_agent(a.slug, tenant.role)
         ]
 
+    async def run_workflow(
+        self,
+        tenant: TenantContext,
+        *,
+        workflow_name: str,
+        params: Optional[Dict[str, Any]] = None,
+        conversation_id: Optional[str] = None,
+        request_id: Optional[str] = None,
+        ip_address: Optional[str] = None,
+    ) -> AIChatResponse:
+        message = WORKFLOW_PROMPTS.get(workflow_name, f"Run workflow {workflow_name}")
+        return await self._execute_graph(
+            tenant=tenant,
+            message=message,
+            conversation_id=conversation_id,
+            workflow_name=workflow_name,
+            workflow_params=params or {},
+            request_id=request_id,
+            ip_address=ip_address,
+        )
+
     async def run_chat(
         self,
         tenant: TenantContext,
@@ -106,27 +145,51 @@ class AgentOrchestrator:
         request_id: Optional[str] = None,
         ip_address: Optional[str] = None,
     ) -> AIChatResponse:
-        conversation_id = payload.conversation_id or f"conv-{uuid.uuid4().hex[:12]}"
+        return await self._execute_graph(
+            tenant=tenant,
+            message=payload.message,
+            conversation_id=payload.conversation_id,
+            workflow_name=None,
+            workflow_params={},
+            request_id=request_id,
+            ip_address=ip_address,
+        )
+
+    async def _execute_graph(
+        self,
+        *,
+        tenant: TenantContext,
+        message: str,
+        conversation_id: Optional[str],
+        workflow_name: Optional[str],
+        workflow_params: Dict[str, Any],
+        request_id: Optional[str],
+        ip_address: Optional[str],
+    ) -> AIChatResponse:
+        conv_id = conversation_id or f"conv-{uuid.uuid4().hex[:12]}"
         permitted = await self._get_permitted_specialized_agents(tenant)
 
-        # Load recent conversation memory strictly scoped to tenant & user
         mem_stmt = (
             select(AgentMemory)
             .where(
                 AgentMemory.business_id == tenant.business_id,
                 AgentMemory.user_id == tenant.user_id,
-                AgentMemory.conversation_id == conversation_id,
+                AgentMemory.conversation_id == conv_id,
             )
             .order_by(AgentMemory.created_at.asc())
         )
         past_mem = (await self.db.execute(mem_stmt)).scalars().all()
-        history = [{"role": m.role, "content": m.content} for m in past_mem[-10:]]
+        history = [
+            {"role": m.role or "user", "content": m.content or ""}
+            for m in past_mem[-10:]
+            if m.content
+        ]
 
         run = AgentRun(
             business_id=tenant.business_id,
             user_id=tenant.user_id,
-            conversation_id=conversation_id,
-            user_message=payload.message,
+            conversation_id=conv_id,
+            user_message=message,
             status=AgentRunStatus.RUNNING,
             selected_agents=[],
         )
@@ -142,7 +205,9 @@ class AgentOrchestrator:
 
         final_state = await graph.ainvoke(
             {
-                "user_message": payload.message,
+                "user_message": message,
+                "workflow_name": workflow_name,
+                "workflow_params": workflow_params,
                 "conversation_history": history,
                 "permitted_agents": permitted,
                 "selected_agents": [],
@@ -151,6 +216,7 @@ class AgentOrchestrator:
                 "task_records": [],
                 "tool_traces": [],
                 "cards": [],
+                "pending_proposals": [],
                 "usage_events": [],
                 "final_response": "",
                 "used_fallback": False,
@@ -189,6 +255,20 @@ class AgentOrchestrator:
                 )
             )
 
+        # Persist pending approval proposals (NEVER auto-execute consequential writes)
+        created_approvals = []
+        for prop in final_state.get("pending_proposals", []):
+            approval = await self.approvals.create_proposal(
+                tenant,
+                agent_run_id=run.id,
+                requested_by_agent=prop["requested_by_agent"],
+                action_type=ApprovalActionType(prop["action_type"]),
+                title=prop["title"],
+                summary=prop["summary"],
+                proposed_payload=prop["proposed_payload"],
+            )
+            created_approvals.append(approval)
+
         total_tokens = 0
         provider_used = self.get_ai_status().provider
         for ue in final_state.get("usage_events", []):
@@ -213,21 +293,20 @@ class AgentOrchestrator:
         run.status = AgentRunStatus.COMPLETED
         run.completed_at = datetime.now(timezone.utc)
 
-        # Persist conversation memory turns
         self.db.add(
             AgentMemory(
                 business_id=tenant.business_id,
                 user_id=tenant.user_id,
-                conversation_id=conversation_id,
+                conversation_id=conv_id,
                 role="user",
-                content=payload.message,
+                content=message,
             )
         )
         self.db.add(
             AgentMemory(
                 business_id=tenant.business_id,
                 user_id=tenant.user_id,
-                conversation_id=conversation_id,
+                conversation_id=conv_id,
                 role="assistant",
                 content=run.final_response,
             )
@@ -240,8 +319,10 @@ class AgentOrchestrator:
             business_id=tenant.business_id,
             user_id=tenant.user_id,
             details={
-                "conversation_id": conversation_id,
+                "conversation_id": conv_id,
+                "workflow_name": workflow_name,
                 "selected_agents": run.selected_agents,
+                "approvals_proposed": len(created_approvals),
                 "used_fallback": final_state.get("used_fallback", False),
                 "total_tokens": total_tokens,
             },
@@ -251,13 +332,18 @@ class AgentOrchestrator:
 
         await self.db.commit()
         await self.db.refresh(run)
+        for appr in created_approvals:
+            await self.db.refresh(appr)
 
         return AIChatResponse(
             run_id=run.id,
-            conversation_id=conversation_id,
+            conversation_id=conv_id,
             reply=run.final_response or "",
             agents_used=run.selected_agents,
             cards=[AIChatCard.model_validate(c) for c in (run.cards or [])],
+            approvals_created=[
+                ApprovalResponse.model_validate(a) for a in created_approvals
+            ],
             used_fallback=bool(final_state.get("used_fallback", False)),
             provider=provider_used,
             total_tokens=total_tokens,

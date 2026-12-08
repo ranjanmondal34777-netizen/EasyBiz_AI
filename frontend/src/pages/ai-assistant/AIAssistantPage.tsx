@@ -1,16 +1,28 @@
 import {
   Activity,
   Bot,
+  CheckCircle2,
   Plus,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
-import { aiApi, extractErrorMessage } from "../../services/apiClient";
+import {
+  aiApi,
+  approvalsApi,
+  extractErrorMessage,
+} from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
-import type { AIChatCard, AIStatusResponse } from "../../types/api";
+import type {
+  AgentApproval,
+  AIChatCard,
+  AIChatResponse,
+  AIStatusResponse,
+} from "../../types/api";
 import { AgentTraceDrawer } from "./AgentTraceDrawer";
 
 const STARTER_PROMPTS = [
@@ -20,6 +32,20 @@ const STARTER_PROMPTS = [
   "Summarize GST collected this month",
 ];
 
+const WORKFLOW_ACTIONS: {
+  id:
+    | "low-stock-purchasing"
+    | "daily-report"
+    | "customer-retention"
+    | "profit-decline";
+  label: string;
+}[] = [
+  { id: "low-stock-purchasing", label: "Draft Low-Stock PO" },
+  { id: "daily-report", label: "Run Daily Financial Brief" },
+  { id: "customer-retention", label: "Draft Customer Retention Offer" },
+  { id: "profit-decline", label: "Analyze Profit Trends" },
+];
+
 interface ChatTurn {
   id: string;
   role: "user" | "assistant";
@@ -27,12 +53,15 @@ interface ChatTurn {
   runId?: string;
   agentsUsed?: string[];
   cards?: AIChatCard[];
+  approvals?: AgentApproval[];
   usedFallback?: boolean;
   totalTokens?: number;
 }
 
 interface AIAssistantPageProps {
   compact?: boolean;
+  onApprovalChanged?: () => void;
+  onOpenApprovals?: () => void;
 }
 
 function renderFormattedReply(text: string) {
@@ -66,8 +95,15 @@ function renderFormattedReply(text: string) {
   });
 }
 
-export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
-  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+export function AIAssistantPage({
+  compact = false,
+  onApprovalChanged,
+  onOpenApprovals,
+}: AIAssistantPageProps) {
+  const { activeBusinessId, businesses } = useAuthStore();
+  const activeBiz = businesses.find((b) => b.id === activeBusinessId);
+  const canApprove =
+    activeBiz?.role === "owner" || activeBiz?.role === "manager";
 
   const [status, setStatus] = useState<AIStatusResponse | null>(null);
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -78,6 +114,7 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [traceRunId, setTraceRunId] = useState<string | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
 
   const loadStatus = useCallback(async () => {
     if (!activeBusinessId) return;
@@ -95,16 +132,36 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
     loadStatus();
   }, [activeBusinessId, loadStatus]);
 
+  const appendAssistantTurn = (res: AIChatResponse) => {
+    setConversationId(res.conversation_id);
+    setTurns((prev) => [
+      ...prev,
+      {
+        id: res.run_id,
+        role: "assistant",
+        content: res.reply,
+        runId: res.run_id,
+        agentsUsed: res.agents_used,
+        cards: res.cards,
+        approvals: res.approvals_created,
+        usedFallback: res.used_fallback,
+        totalTokens: res.total_tokens,
+      },
+    ]);
+    if (res.approvals_created && res.approvals_created.length > 0) {
+      onApprovalChanged?.();
+    }
+  };
+
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
 
     setError(null);
     setSending(true);
-    const tempUserId = `u-${Date.now()}`;
     setTurns((prev) => [
       ...prev,
-      { id: tempUserId, role: "user", content: trimmed },
+      { id: `u-${Date.now()}`, role: "user", content: trimmed },
     ]);
     setInput("");
 
@@ -113,24 +170,57 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
         message: trimmed,
         conversation_id: conversationId,
       });
-      setConversationId(res.conversation_id);
-      setTurns((prev) => [
-        ...prev,
-        {
-          id: res.run_id,
-          role: "assistant",
-          content: res.reply,
-          runId: res.run_id,
-          agentsUsed: res.agents_used,
-          cards: res.cards,
-          usedFallback: res.used_fallback,
-          totalTokens: res.total_tokens,
-        },
-      ]);
+      appendAssistantTurn(res);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setSending(false);
+    }
+  };
+
+  const triggerWorkflow = async (
+    wfId: (typeof WORKFLOW_ACTIONS)[number]["id"],
+    label: string
+  ) => {
+    if (sending) return;
+    setError(null);
+    setSending(true);
+    setTurns((prev) => [
+      ...prev,
+      { id: `wf-${Date.now()}`, role: "user", content: `Run workflow: ${label}` },
+    ]);
+    try {
+      const res = await aiApi.runWorkflow(wfId);
+      appendAssistantTurn(res);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleInlineApprove = async (turnId: string, approval: AgentApproval) => {
+    setApprovingId(approval.id);
+    setError(null);
+    try {
+      const updated = await approvalsApi.approve(approval.id);
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id !== turnId
+            ? t
+            : {
+                ...t,
+                approvals: t.approvals?.map((a) =>
+                  a.id === updated.id ? updated : a
+                ),
+              }
+        )
+      );
+      onApprovalChanged?.();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setApprovingId(null);
     }
   };
 
@@ -152,7 +242,7 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
       }`}
     >
       {/* Header */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2
             className={`font-bold text-slate-900 ${
@@ -162,7 +252,7 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
             AI Business Assistant
           </h2>
           <p className="text-xs text-slate-500">
-            Read-only Executive, Inventory, Finance &amp; Sales multi-agent insights
+            Multi-agent insights &amp; human-approved workflows
           </p>
         </div>
 
@@ -194,6 +284,22 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
         </div>
       </div>
 
+      {/* Quick Workflow Triggers */}
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {WORKFLOW_ACTIONS.map((wf) => (
+          <button
+            key={wf.id}
+            type="button"
+            disabled={sending}
+            onClick={() => triggerWorkflow(wf.id, wf.label)}
+            className="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-brand-50/70 px-2.5 py-1.5 text-xs font-semibold text-brand-700 transition hover:bg-brand-100 disabled:opacity-50"
+          >
+            <Zap className="h-3.5 w-3.5" />
+            {wf.label}
+          </button>
+        ))}
+      </div>
+
       {error && (
         <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">
           {error}
@@ -208,11 +314,11 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
               <Bot className="h-6 w-6" />
             </div>
             <h3 className="mt-3 text-base font-bold text-slate-900">
-              Ask anything about your business
+              Ask anything or trigger a workflow
             </h3>
             <p className="mt-1 max-w-md text-xs text-slate-500">
-              Answers are grounded in your verified PostgreSQL inventory, sales,
-              invoices, and double-entry ledger data.
+              All consequential actions (Purchase Orders, marketing offers) are
+              created as pending proposals for your approval.
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               {STARTER_PROMPTS.map((prompt) => (
@@ -279,6 +385,55 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
                     {renderFormattedReply(turn.content)}
                   </div>
 
+                  {/* Inline Approval Cards */}
+                  {turn.approvals && turn.approvals.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      {turn.approvals.map((appr) => (
+                        <div
+                          key={appr.id}
+                          className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 font-bold text-slate-900">
+                              <ShieldCheck className="h-4 w-4 text-amber-700" />
+                              {appr.title}
+                            </span>
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-800 ring-1 ring-amber-200">
+                              {appr.status}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-slate-600">{appr.summary}</p>
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                            {appr.status === "pending" && canApprove && (
+                              <button
+                                type="button"
+                                disabled={approvingId === appr.id}
+                                onClick={() =>
+                                  handleInlineApprove(turn.id, appr)
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                {approvingId === appr.id
+                                  ? "Executing..."
+                                  : "Approve & Execute"}
+                              </button>
+                            )}
+                            {onOpenApprovals && (
+                              <button
+                                type="button"
+                                onClick={onOpenApprovals}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                Review in Approvals Center →
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {/* Structured Metric Cards */}
                   {turn.cards && turn.cards.length > 0 && (
                     <div className="grid gap-3 pt-1 sm:grid-cols-2">
@@ -316,7 +471,7 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
           <div className="max-w-md space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <div className="flex items-center gap-2 text-xs font-semibold text-brand-700">
               <Bot className="h-4 w-4 animate-bounce" />
-              Executive Agent is routing &amp; querying verified tools...
+              Executive Agent is coordinating specialized agents...
             </div>
             <div className="h-3 w-3/4 animate-pulse rounded bg-slate-200" />
             <div className="h-3 w-1/2 animate-pulse rounded bg-slate-200" />
@@ -331,7 +486,7 @@ export function AIAssistantPage({ compact = false }: AIAssistantPageProps) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={sending}
-          placeholder="Ask about low stock, today's sales, P&L, GST, or unpaid invoices..."
+          placeholder="Ask about low stock, reorder POs, profit decline, or customer retention..."
           className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:opacity-60"
         />
         <button

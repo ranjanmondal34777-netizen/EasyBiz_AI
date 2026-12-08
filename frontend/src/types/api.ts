@@ -512,6 +512,7 @@ export interface AIChatResponse {
   reply: string;
   agents_used: string[];
   cards: AIChatCard[];
+  approvals_created: AgentApproval[];
   used_fallback: boolean;
   provider: string;
   total_tokens: number;
@@ -579,4 +580,97 @@ export interface AgentRunDetail {
   tasks: AgentTaskTrace[];
   tool_calls: AgentToolCallTrace[];
   usage: AIUsageRecord[];
+}
+
+// --- Phase 5: Approvals & Procurement ---
+export type ApprovalActionType =
+  | "create_purchase_order"
+  | "send_marketing_campaign"
+  | "adjust_stock";
+export type ApprovalStatus = "pending" | "approved" | "rejected" | "executed";
+export type PurchaseOrderStatus =
+  | "draft"
+  | "pending_approval"
+  | "approved"
+  | "received"
+  | "cancelled";
+
+export interface AgentApproval {
+  id: string;
+  business_id: string;
+  agent_run_id: string | null;
+  requested_by_agent: string;
+  action_type: ApprovalActionType;
+  title: string;
+  summary: string;
+  proposed_payload: Record<string, unknown>;
+  status: ApprovalStatus;
+  reviewed_by: string | null;
+  review_notes: string | null;
+  idempotency_key: string;
+  executed_entity_type: string | null;
+  executed_entity_id: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export interface NotificationEvent {
+  id: string;
+  business_id: string;
+  channel: string;
+  recipient_count: number;
+  subject: string;
+  message_body: string;
+  status: string;
+  reference_type: string | null;
+  reference_id: string | null;
+  created_at: string;
+}
+
+export interface SupplierProduct {
+  id: string;
+  business_id: string;
+  supplier_id: string;
+  supplier_name: string;
+  product_id: string;
+  product_name: string;
+  sku: string;
+  supplier_sku: string | null;
+  unit_cost: string;
+  lead_time_days: number;
+  is_preferred: boolean;
+  created_at: string;
+}
+
+export interface PurchaseOrderItem {
+  id: string;
+  product_id: string;
+  product_name: string;
+  sku: string;
+  unit_symbol: string;
+  quantity: string;
+  unit_cost: string;
+  tax_rate: string;
+  line_total: string;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  warehouse_id: string;
+  warehouse_name: string;
+  supplier_id: string;
+  supplier_name: string;
+  po_number: string;
+  status: PurchaseOrderStatus;
+  subtotal: string;
+  tax_amount: string;
+  total_amount: string;
+  notes: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  created_by: string;
+  created_at: string;
+  items: PurchaseOrderItem[];
 }

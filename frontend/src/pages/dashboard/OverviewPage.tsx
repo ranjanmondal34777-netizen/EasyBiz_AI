@@ -8,10 +8,11 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { DashboardLayout, NavSection } from "../../layouts/DashboardLayout";
 import {
+  approvalsApi,
   businessApi,
   extractErrorMessage,
   financeApi,
@@ -27,6 +28,7 @@ import type {
 } from "../../types/api";
 import { formatDateTimeIST, formatINR } from "../../utils/format";
 import { AIAssistantPage } from "../ai-assistant/AIAssistantPage";
+import { ApprovalsPage } from "../approvals/ApprovalsPage";
 import { BillingPage } from "../billing/BillingPage";
 import { CustomersPage } from "../customers/CustomersPage";
 import { FinancePage } from "../finance/FinancePage";
@@ -40,9 +42,13 @@ function isSameISTDate(iso: string, now: Date): boolean {
   return fmt(new Date(iso)) === fmt(now);
 }
 
-export function OverviewPage() {
+export function OverviewPage({
+  initialSection = "overview",
+}: {
+  initialSection?: NavSection;
+}) {
   const { activeBusinessId, setBusinesses } = useAuthStore();
-  const [activeSection, setActiveSection] = useState<NavSection>("overview");
+  const [activeSection, setActiveSection] = useState<NavSection>(initialSection);
   const [business, setBusiness] = useState<BusinessDetail | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [recentSales, setRecentSales] = useState<Sale[]>([]);
@@ -50,6 +56,24 @@ export function OverviewPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+
+  const refreshPendingApprovals = useCallback(async () => {
+    if (!activeBusinessId) {
+      setPendingApprovalsCount(0);
+      return;
+    }
+    try {
+      const pending = await approvalsApi.list("pending");
+      setPendingApprovalsCount(pending.length);
+    } catch {
+      // Ignore if unavailable
+    }
+  }, [activeBusinessId]);
+
+  useEffect(() => {
+    refreshPendingApprovals();
+  }, [refreshPendingApprovals]);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,7 +149,15 @@ export function OverviewPage() {
     if (activeSection === "customers") return <CustomersPage />;
     if (activeSection === "suppliers") return <SuppliersPage />;
 
-    if (activeSection === "ai-assistant") return <AIAssistantPage />;
+    if (activeSection === "ai-assistant")
+      return (
+        <AIAssistantPage
+          onApprovalChanged={refreshPendingApprovals}
+          onOpenApprovals={() => setActiveSection("approvals")}
+        />
+      );
+    if (activeSection === "approvals")
+      return <ApprovalsPage onApprovalsChanged={refreshPendingApprovals} />;
 
     return (
       <div className="space-y-6">
@@ -350,6 +382,7 @@ export function OverviewPage() {
     <DashboardLayout
       activeSection={activeSection}
       onSelectSection={setActiveSection}
+      pendingApprovalsCount={pendingApprovalsCount}
     >
       {renderContent()}
 
@@ -367,7 +400,14 @@ export function OverviewPage() {
               </button>
             </div>
             <div className="min-h-0 flex-1">
-              <AIAssistantPage compact />
+              <AIAssistantPage
+                compact
+                onApprovalChanged={refreshPendingApprovals}
+                onOpenApprovals={() => {
+                  setAiDrawerOpen(false);
+                  setActiveSection("approvals");
+                }}
+              />
             </div>
           </div>
         </div>

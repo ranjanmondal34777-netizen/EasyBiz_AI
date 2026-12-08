@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  ShieldCheck,
   ShoppingCart,
   Truck,
   Users,
@@ -25,7 +26,8 @@ export type NavSection =
   | "finance"
   | "customers"
   | "suppliers"
-  | "ai-assistant";
+  | "ai-assistant"
+  | "approvals";
 
 interface NavItem {
   id: NavSection;
@@ -43,17 +45,20 @@ const NAV_ITEMS: NavItem[] = [
   { id: "customers", label: "Customers", icon: Users },
   { id: "suppliers", label: "Suppliers", icon: Truck },
   { id: "ai-assistant", label: "AI Assistant", icon: Bot },
+  { id: "approvals", label: "Approvals", icon: ShieldCheck },
 ];
 
 interface DashboardLayoutProps {
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
+  pendingApprovalsCount?: number;
   children: ReactNode;
 }
 
 export function DashboardLayout({
   activeSection,
   onSelectSection,
+  pendingApprovalsCount = 0,
   children,
 }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -116,11 +121,15 @@ export function DashboardLayout({
                 <Icon className="h-4 w-4 shrink-0" />
                 {item.label}
               </span>
-              {item.phaseBadge && (
+              {item.id === "approvals" && pendingApprovalsCount > 0 ? (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  {pendingApprovalsCount}
+                </span>
+              ) : item.phaseBadge ? (
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
                   {item.phaseBadge}
                 </span>
-              )}
+              ) : null}
             </button>
           );
         })}
@@ -189,8 +198,19 @@ export function DashboardLayout({
             </div>
           </div>
 
-          <div className="hidden items-center gap-2 sm:flex">
-            <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+          <div className="flex items-center gap-2">
+            {pendingApprovalsCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onSelectSection("approvals")}
+                className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {pendingApprovalsCount} Pending Approval
+                {pendingApprovalsCount > 1 ? "s" : ""}
+              </button>
+            )}
+            <span className="hidden items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 sm:inline-flex">
               Deterministic Core Active
             </span>
           </div>

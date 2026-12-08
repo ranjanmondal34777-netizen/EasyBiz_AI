@@ -101,6 +101,30 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
                 "Analyzes sales trends and top products.",
                 ["owner", "manager", "cashier", "accountant"],
             ),
+            (
+                "supplier_agent",
+                "Supplier Agent",
+                "Compares supplier pricing and prepares PO proposals.",
+                ["owner", "manager"],
+            ),
+            (
+                "customer_agent",
+                "Customer Agent",
+                "Identifies inactive customers and purchase profiles.",
+                ["owner", "manager", "cashier", "accountant"],
+            ),
+            (
+                "marketing_agent",
+                "Marketing Agent",
+                "Drafts retention campaigns for human approval.",
+                ["owner", "manager"],
+            ),
+            (
+                "bi_agent",
+                "Business Intelligence Agent",
+                "Compares period performance and analyzes profit drivers.",
+                ["owner", "manager", "accountant"],
+            ),
         ):
             session.add(
                 AgentDefinition(

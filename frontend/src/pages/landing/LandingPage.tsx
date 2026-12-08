@@ -1,0 +1,384 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+
+const LOGIN_URL = "/login";
+const SIGNUP_URL = "/register";
+
+const displayFont = "font-['Syne',sans-serif]";
+const focusRing =
+  "focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#FF5C8A]";
+const container = "mx-auto max-w-6xl px-5 sm:px-8";
+const pillBtn = `inline-block rounded-full px-7 py-3.5 text-center font-bold transition hover:scale-[1.02] active:scale-[0.99] ${focusRing}`;
+const demoCard =
+  "rounded-[2rem] bg-white p-5 text-[#24123A] shadow-2xl shadow-[#24123A]/25 sm:p-7";
+
+const PRODUCTS: [string, number, string][] = [
+  ["Atta 5 kg", 260, "🌾"],
+  ["Toor dal 1 kg", 160, "🫘"],
+  ["Oil 1 L", 140, "🛢️"],
+  ["Tea 250 g", 120, "🍵"],
+  ["Sugar 1 kg", 48, "🧂"],
+  ["Soap", 35, "🧼"],
+];
+
+const formatINR = (amount: number) => `₹${amount.toLocaleString("en-IN")}`;
+
+function ShopSkyline() {
+  const awnings = ["#FF5C8A", "#2EC4A6", "#FFB000", "#6C5CE7", "#FF7A45", "#2D9CDB"];
+  return (
+    <svg
+      viewBox="0 0 1200 220"
+      preserveAspectRatio="xMidYMax slice"
+      className="block h-40 w-full sm:h-56"
+      aria-hidden="true"
+    >
+      {awnings.map((color, idx) => {
+        const x = idx * 200;
+        const top = idx % 2 ? 40 : 70;
+        return (
+          <g key={color}>
+            <rect x={x + 8} y={top} width="184" height={220 - top} rx="10" fill="#3A2159" />
+            <rect x={x + 30} y={top + 14} width="140" height="24" rx="12" fill="#FFF4E0" />
+            {[0, 1, 2, 3, 4].map((scallop) => (
+              <path
+                key={scallop}
+                d={`M${x + 8 + scallop * 36.8} 112h36.8v22a18.4 16 0 0 1-36.8 0z`}
+                fill={scallop % 2 ? "#FFF4E0" : color}
+              />
+            ))}
+            <rect x={x + 28} y="158" width="60" height="62" rx="6" fill="#FFD76A" />
+            <rect x={x + 108} y="158" width="64" height="40" rx="6" fill="#FFD76A" />
+            {[0, 1, 2].map((jar) => (
+              <circle key={jar} cx={x + 120 + jar * 20} cy="188" r="8" fill={color} />
+            ))}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function MorningStockDemo() {
+  const [stock, setStock] = useState([3, 18, 4, 22]);
+  return (
+    <div className={demoCard}>
+      <ul className="space-y-4">
+        {stock.map((qty, idx) => (
+          <li key={PRODUCTS[idx][0]} className="flex items-center gap-3">
+            <span className="text-3xl" aria-hidden="true">
+              {PRODUCTS[idx][2]}
+            </span>
+            <div className="flex-1">
+              <div className="flex justify-between font-bold">
+                <span>{PRODUCTS[idx][0]}</span>
+                <span>{qty} left</span>
+              </div>
+              <div className="mt-1 h-2.5 rounded-full bg-slate-100">
+                <div
+                  className={`h-2.5 rounded-full transition-all ${
+                    qty < 8 ? "bg-[#FF5C8A]" : "bg-[#2EC4A6]"
+                  }`}
+                  style={{ width: `${Math.min(100, qty * 4)}%` }}
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStock(stock.map((v, i) => (i === idx ? v + 10 : v)))}
+              className={`rounded-full bg-[#24123A] px-3 py-1 text-sm font-bold text-white hover:bg-[#3A2159] ${focusRing}`}
+              aria-label={`Add 10 ${PRODUCTS[idx][0]}`}
+            >
+              +10
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function NoonBillingDemo() {
+  const [cart, setCart] = useState<Record<number, number>>({ 0: 1, 3: 2 });
+  const lines = Object.entries(cart).map(([idx, qty]) => ({
+    item: PRODUCTS[Number(idx)],
+    qty,
+  }));
+  const total = lines.reduce((sum, line) => sum + line.item[1] * line.qty, 0);
+
+  return (
+    <div className={demoCard}>
+      <div className="grid grid-cols-3 gap-2">
+        {PRODUCTS.map(([name, price, emoji], idx) => (
+          <button
+            type="button"
+            key={name}
+            onClick={() => setCart({ ...cart, [idx]: (cart[idx] || 0) + 1 })}
+            className={`rounded-2xl bg-[#FFF4E0] p-2 text-sm font-bold transition hover:bg-[#FFD76A] ${focusRing}`}
+          >
+            <span className="block text-3xl" aria-hidden="true">
+              {emoji}
+            </span>
+            {name}
+            <span className="block font-normal">{formatINR(price)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-4 border-t-2 border-dashed border-slate-300 pt-3" aria-live="polite">
+        {lines.length === 0 && <p>Tap a product to start a bill.</p>}
+        {lines.map((line) => (
+          <div key={line.item[0]} className="flex justify-between">
+            <span>
+              {line.item[0]} × {line.qty}
+            </span>
+            <span>{formatINR(line.item[1] * line.qty)}</span>
+          </div>
+        ))}
+        <div className={`${displayFont} mt-3 flex items-center justify-between text-2xl font-extrabold`}>
+          <span>Total</span>
+          <span>{formatINR(total)}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCart({})}
+          className={`mt-2 text-sm underline ${focusRing}`}
+        >
+          Clear bill
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EveningSalesDemo() {
+  const week: [string, number][] = [
+    ["Mon", 18],
+    ["Tue", 22],
+    ["Wed", 16],
+    ["Thu", 27],
+    ["Fri", 21],
+    ["Sat", 31],
+    ["Sun", 25],
+  ];
+  const [selected, setSelected] = useState(6);
+
+  return (
+    <div className={demoCard}>
+      <p>Sales on {week[selected][0]}</p>
+      <p className={`${displayFont} text-4xl font-extrabold`}>
+        {formatINR(week[selected][1] * 1000)}
+      </p>
+      <div className="mt-5 flex h-44 items-end gap-2">
+        {week.map(([day, val], idx) => (
+          <button
+            type="button"
+            key={day}
+            onClick={() => setSelected(idx)}
+            aria-pressed={idx === selected}
+            className={`flex h-full flex-1 flex-col justify-end text-sm ${focusRing}`}
+          >
+            <span
+              className={`w-full rounded-t-xl transition-all ${
+                idx === selected ? "bg-[#FF5C8A]" : "bg-[#6C5CE7]/40"
+              }`}
+              style={{ height: `${val * 3}%` }}
+            />
+            <span className="mt-1">{day}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NightAssistantDemo() {
+  const prompts: [string, string][] = [
+    [
+      "How was today?",
+      "Sales were ₹25,000 and expenses ₹8,000. ₹4,500 is still to be paid to you.",
+    ],
+    [
+      "What should I order?",
+      "Atta and oil are low. I can draft a purchase order for you to approve.",
+    ],
+    [
+      "Who has not paid?",
+      "Sharma Stores owes ₹3,200 and Anita Das owes ₹1,300.",
+    ],
+  ];
+  const [active, setActive] = useState(0);
+
+  return (
+    <div className={demoCard}>
+      <div className="min-h-[190px]" aria-live="polite">
+        <p className="ml-auto w-fit rounded-3xl rounded-br-md bg-[#6C5CE7] px-4 py-2 text-white">
+          {prompts[active][0]}
+        </p>
+        <p className="mt-3 w-fit max-w-[90%] rounded-3xl rounded-bl-md bg-[#FFF4E0] px-4 py-3">
+          {prompts[active][1]}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {prompts.map(([question], idx) => (
+          <button
+            type="button"
+            key={question}
+            onClick={() => setActive(idx)}
+            aria-pressed={idx === active}
+            className={`rounded-full border-2 border-[#24123A] px-3 py-1 text-sm font-bold transition ${
+              idx === active ? "bg-[#FFD76A]" : "hover:bg-[#FFF4E0]"
+            } ${focusRing}`}
+          >
+            {question}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const SECTIONS = [
+  {
+    id: "morning",
+    time: "8 in the morning",
+    title: "Check the shelves",
+    text: "See what is running low before the first customer walks in. Try adding stock.",
+    bg: "bg-[#FFD9A8]",
+    demo: <MorningStockDemo />,
+  },
+  {
+    id: "noon",
+    time: "1 in the afternoon",
+    title: "Bill in a few taps",
+    text: "Pick the products and the total adds itself up. Go ahead, make a bill.",
+    bg: "bg-[#9FE3F0]",
+    demo: <NoonBillingDemo />,
+  },
+  {
+    id: "evening",
+    time: "7 in the evening",
+    title: "Count the day's money",
+    text: "Compare today with the rest of the week. Tap any day.",
+    bg: "bg-[#FF9E80]",
+    demo: <EveningSalesDemo />,
+  },
+  {
+    id: "night",
+    time: "10 at night",
+    title: "Ask before you sleep",
+    text: "Ask in plain words. Orders, messages and refunds wait for your OK.",
+    bg: "bg-[#24123A] text-white",
+    demo: <NightAssistantDemo />,
+  },
+];
+
+export default function LandingPage() {
+  return (
+    <div className="min-h-screen overflow-x-clip bg-[#24123A] font-['Plus_Jakarta_Sans',sans-serif] text-lg text-[#24123A]">
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Plus+Jakarta+Sans:wght@400;700&display=swap');
+        html { scroll-behavior: smooth; }
+        @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+      `}</style>
+
+      {/* Sunrise Hero */}
+      <div className="bg-gradient-to-b from-[#6C5CE7] via-[#FF7A9C] to-[#FFD9A8]">
+        <header className={`${container} flex items-center justify-between py-5 text-white`}>
+          <span className={`${displayFont} text-2xl font-extrabold`}>EasyBiz AI</span>
+          <div className="flex items-center gap-4 font-bold">
+            <Link to={LOGIN_URL} className={`hover:underline ${focusRing}`}>
+              Log in
+            </Link>
+            <Link to={SIGNUP_URL} className={`${pillBtn} bg-white !px-5 !py-2 text-[#24123A]`}>
+              Sign up
+            </Link>
+          </div>
+        </header>
+
+        <section className={`${container} pt-10 text-center text-white sm:pt-16`}>
+          <div
+            className="mx-auto h-24 w-24 rounded-full bg-[#FFD76A] shadow-[0_0_80px_30px_#FFD76A88]"
+            aria-hidden="true"
+          />
+          <h1
+            className={`${displayFont} mt-8 text-5xl font-extrabold leading-[1.05] text-[#24123A] sm:text-7xl lg:text-8xl`}
+          >
+            From shutter up to shutter down.
+          </h1>
+          <p className="mx-auto mt-6 max-w-2xl text-xl text-[#24123A]">
+            EasyBiz AI helps you run your shop all day: stock, billing, money and an assistant
+            that answers your questions.
+          </p>
+          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+            <Link to={SIGNUP_URL} className={`${pillBtn} bg-[#24123A] text-white`}>
+              Create your account
+            </Link>
+            <a href="#morning" className={`${pillBtn} bg-white text-[#24123A]`}>
+              Spend a day with it
+            </a>
+          </div>
+        </section>
+
+        <div className="mt-10">
+          <ShopSkyline />
+        </div>
+      </div>
+
+      {/* Sticky Time-of-Day Nav */}
+      <nav className="sticky top-0 z-20 bg-[#24123A] text-white" aria-label="Times of day">
+        <div
+          className={`${container} flex justify-between gap-2 py-2 text-sm font-bold sm:justify-center sm:gap-6 sm:text-base`}
+        >
+          {[
+            ["morning", "☀️ Morning"],
+            ["noon", "🧾 Noon"],
+            ["evening", "🌇 Evening"],
+            ["night", "🌙 Night"],
+          ].map(([id, label]) => (
+            <a
+              key={id}
+              href={`#${id}`}
+              className={`rounded-full px-2 py-1 hover:bg-white/15 sm:px-4 ${focusRing}`}
+            >
+              {label}
+            </a>
+          ))}
+        </div>
+      </nav>
+
+      {/* Morning -> Noon -> Evening -> Night Sections */}
+      {SECTIONS.map((sec, index) => (
+        <section key={sec.id} id={sec.id} className={`scroll-mt-12 ${sec.bg}`}>
+          <div className={`${container} grid items-center gap-10 py-20 lg:grid-cols-2 lg:gap-20`}>
+            <div className={index % 2 ? "lg:order-2" : ""}>
+              <p className={`${displayFont} text-2xl font-bold`}>{sec.time}</p>
+              <h2 className={`${displayFont} mt-3 text-4xl font-extrabold leading-tight sm:text-6xl`}>
+                {sec.title}
+              </h2>
+              <p className="mt-4 max-w-md">{sec.text}</p>
+            </div>
+            <div>
+              {sec.demo}
+              <p className="mt-3 text-center text-sm opacity-80">Sample data for illustration.</p>
+            </div>
+          </div>
+        </section>
+      ))}
+
+      {/* Closing CTA */}
+      <section className="bg-[#FFD76A] text-center">
+        <div className={`${container} py-20`}>
+          <h2 className={`${displayFont} text-4xl font-extrabold sm:text-6xl`}>
+            Tomorrow can start easier.
+          </h2>
+          <Link to={SIGNUP_URL} className={`${pillBtn} mt-8 bg-[#24123A] text-white`}>
+            Create your account
+          </Link>
+        </div>
+      </section>
+
+      <footer className="py-8 text-center text-white">
+        © {new Date().getFullYear()} EasyBiz AI. Made in India for small businesses.
+      </footer>
+    </div>
+  );
+}

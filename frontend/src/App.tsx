@@ -5,6 +5,7 @@ import { LoginPage } from "./pages/auth/LoginPage";
 import { RegisterPage } from "./pages/auth/RegisterPage";
 import { OnboardingPage } from "./pages/dashboard/OnboardingPage";
 import { OverviewPage } from "./pages/dashboard/OverviewPage";
+import LandingPage from "./pages/landing/LandingPage";
 import { useAuthStore } from "./stores/authStore";
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -32,6 +33,7 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route

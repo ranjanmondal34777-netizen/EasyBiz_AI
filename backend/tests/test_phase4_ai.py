@@ -33,7 +33,7 @@ class MockLLMAdapter:
             reasoning="Mocked Executive routing",
             usage=LLMCallUsage(
                 provider="gemini",
-                model_name="gemini-2.5-flash",
+                model_name="gemini-3.5-flash-lite",
                 prompt_tokens=40,
                 completion_tokens=15,
                 total_tokens=55,
@@ -51,7 +51,7 @@ class MockLLMAdapter:
             text=f"Verified Business Insights (₹):\n{user_prompt[:350]}",
             usage=LLMCallUsage(
                 provider="gemini",
-                model_name="gemini-2.5-flash",
+                model_name="gemini-3.5-flash-lite",
                 prompt_tokens=120,
                 completion_tokens=60,
                 total_tokens=180,
@@ -87,7 +87,7 @@ class FailingLLMAdapter:
     ) -> LLMTextResult:
         return LLMTextResult(
             text="",
-            usage=LLMCallUsage(provider="gemini", model_name="gemini-2.5-flash"),
+            usage=LLMCallUsage(provider="gemini", model_name="gemini-3.5-flash-lite"),
             used_fallback=True,
             error="TimeoutError: simulated provider timeout",
         )

@@ -33,8 +33,18 @@ class Settings(BaseSettings):
 
     AI_PROVIDER: str = "gemini"
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     OPENAI_API_KEY: str = ""
+
+    @field_validator("GEMINI_MODEL", mode="before")
+    @classmethod
+    def normalize_gemini_model(cls, v: object) -> str:
+        if not isinstance(v, str):
+            return "gemini-3.5-flash-lite"
+        cleaned = v.strip()
+        if cleaned.lower().startswith("models/"):
+            cleaned = cleaned[len("models/") :]
+        return cleaned or "gemini-3.5-flash-lite"
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

@@ -140,6 +140,46 @@ def heuristic_route_agents(
     return selected
 
 
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_CHAIN = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.7-flash",
+    "gemini-3.8-flash",
+)
+
+
+def _normalize_gemini_model(model: Optional[str]) -> str:
+    cleaned = (model or "").strip()
+    if cleaned.lower().startswith("models/"):
+        cleaned = cleaned[len("models/") :]
+    return cleaned or DEFAULT_GEMINI_MODEL
+
+
+def _should_fallback_gemini_model(exc: Exception) -> bool:
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if code in (404, 429, 503):
+        return True
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            "404",
+            "not_found",
+            "not found",
+            "429",
+            "resource_exhausted",
+            "rate limit",
+            "rate_limit",
+            "quota",
+            "503",
+            "unavailable",
+            "overloaded",
+            "service unavailable",
+        )
+    )
+
+
 class ProviderLLMAdapter:
     """Adapter supporting Gemini (default) and OpenAI with timeouts & retries."""
 
@@ -158,7 +198,11 @@ class ProviderLLMAdapter:
         self.gemini_api_key = (
             gemini_api_key if gemini_api_key is not None else settings.GEMINI_API_KEY
         )
-        self.gemini_model = gemini_model or settings.GEMINI_MODEL or "gemini-2.5-flash"
+        self.gemini_model = _normalize_gemini_model(
+            gemini_model
+            if gemini_model is not None
+            else (settings.GEMINI_MODEL or DEFAULT_GEMINI_MODEL)
+        )
         self.openai_api_key = (
             openai_api_key if openai_api_key is not None else settings.OPENAI_API_KEY
         )
@@ -258,27 +302,55 @@ class ProviderLLMAdapter:
             )
 
         last_error: Optional[str] = None
-        for attempt in range(self.max_retries + 1):
-            try:
-                if provider == "openai":
+        if provider == "openai":
+            for attempt in range(self.max_retries + 1):
+                try:
                     return await asyncio.wait_for(
                         self._call_openai(model_name, system_prompt, user_prompt),
                         timeout=self.timeout_seconds,
                     )
-                return await asyncio.wait_for(
-                    self._call_gemini(model_name, system_prompt, user_prompt),
-                    timeout=self.timeout_seconds,
-                )
-            except Exception as exc:
-                last_error = f"{type(exc).__name__}: {exc}"
-                logger.warning(
-                    "LLM call attempt %d failed (%s): %s",
-                    attempt + 1,
-                    provider,
-                    last_error,
-                )
-                if attempt < self.max_retries:
-                    await asyncio.sleep(0.5 * (attempt + 1))
+                except Exception as exc:
+                    last_error = f"{type(exc).__name__}: {exc}"
+                    logger.warning(
+                        "LLM call attempt %d failed (%s): %s",
+                        attempt + 1,
+                        provider,
+                        last_error,
+                    )
+                    if attempt < self.max_retries:
+                        await asyncio.sleep(0.5 * (attempt + 1))
+        else:
+            candidate_models = list(
+                dict.fromkeys([model_name, *GEMINI_FALLBACK_CHAIN])
+            )
+
+            for idx, candidate_model in enumerate(candidate_models):
+                has_fallback = idx + 1 < len(candidate_models)
+                for attempt in range(self.max_retries + 1):
+                    try:
+                        return await asyncio.wait_for(
+                            self._call_gemini(
+                                candidate_model, system_prompt, user_prompt
+                            ),
+                            timeout=self.timeout_seconds,
+                        )
+                    except Exception as exc:
+                        last_error = f"{type(exc).__name__}: {exc}"
+                        logger.warning(
+                            "LLM call attempt %d failed (gemini/%s): %s",
+                            attempt + 1,
+                            candidate_model,
+                            last_error,
+                        )
+                        if has_fallback and _should_fallback_gemini_model(exc):
+                            logger.info(
+                                "Falling back from %s to %s due to model/rate error",
+                                candidate_model,
+                                candidate_models[idx + 1],
+                            )
+                            break
+                        if attempt < self.max_retries:
+                            await asyncio.sleep(0.5 * (attempt + 1))
 
         return LLMTextResult(
             text="",
@@ -293,6 +365,7 @@ class ProviderLLMAdapter:
         from google import genai
         from google.genai import types
 
+        # Uses google-genai default v1beta API version (never force api_version='v1')
         client = genai.Client(api_key=self.gemini_api_key)
         response = await client.aio.models.generate_content(
             model=model_name,

@@ -14,6 +14,7 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.services.auth_service import AuthService
+from app.services.demo_seed_service import ensure_demo_store
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -56,6 +57,22 @@ async def login(
     service = AuthService(db)
     return await service.login(
         payload, request_id=request_id, ip_address=ip_address
+    )
+
+
+@router.post(
+    "/demo-login",
+    response_model=AuthResponse,
+    dependencies=[Depends(rate_limit_auth)],
+)
+async def demo_login(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AuthResponse:
+    """Sign into the strictly isolated, pre-seeded Sharma Kirana & General Store demo workspace."""
+    request_id, ip_address = _request_meta(request)
+    return await ensure_demo_store(
+        db, request_id=request_id, ip_address=ip_address
     )
 
 

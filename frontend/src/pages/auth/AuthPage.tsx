@@ -19,6 +19,7 @@ import {
   authApi,
   businessApi,
   extractErrorMessage,
+  warmupBackendHealth,
 } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
 
@@ -47,12 +48,13 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
   const [mode, setMode] = useState<"login" | "signup">(initialMode);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Login fields
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(false);
 
   // Signup-only fields
   const [fullName, setFullName] = useState("");
@@ -61,9 +63,29 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
   const [gstin, setGstin] = useState("");
 
   useEffect(() => {
+    warmupBackendHealth();
+  }, []);
+
+  useEffect(() => {
     setMode(initialMode);
     setError(null);
   }, [initialMode]);
+
+  const handleDemoLogin = async () => {
+    setError(null);
+    setDemoLoading(true);
+    try {
+      const auth = await authApi.demoLogin();
+      setSession(auth.user, auth.tokens);
+      const businesses = await businessApi.list();
+      setBusinesses(businesses);
+      navigate("/dashboard");
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const switchMode = (nextMode: "login" | "signup") => {
     setMode(nextMode);
@@ -476,7 +498,7 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || demoLoading}
                 className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#24123A] px-5 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#24123A]/15 transition hover:bg-[#3A2159] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span>
@@ -491,6 +513,45 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
                 {!loading && <ArrowRight className="h-4 w-4" />}
               </button>
             </form>
+
+            {mode === "login" && (
+              <div className="mt-6 rounded-2xl border border-[#24123A]/15 bg-[#FFF4E0]/80 p-4 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#1F7A5A]">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Isolated Sandbox Store
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-[#24123A]">
+                      Sharma Kirana &amp; General Store (WB · 19)
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      Demo credentials:{" "}
+                      <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#24123A]">
+                        demo@easybiz.in
+                      </code>{" "}
+                      /{" "}
+                      <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#24123A]">
+                        EasyBizDemo123!
+                      </code>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDemoLogin}
+                  disabled={loading || demoLoading}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#FFD76A] px-4 py-2.5 text-sm font-extrabold text-[#24123A] shadow-sm transition hover:bg-[#FFC93C] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Store className="h-4 w-4" />
+                  <span>
+                    {demoLoading
+                      ? "Opening Demo Store..."
+                      : "Try Live Demo Store (1-Click)"}
+                  </span>
+                </button>
+              </div>
+            )}
 
             {/* Bottom Mode Toggle & Security Note */}
             <p className="mt-6 text-center text-sm text-slate-600">

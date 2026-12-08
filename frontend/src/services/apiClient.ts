@@ -1,6 +1,11 @@
 import axios, { AxiosError } from "axios";
 
 import { useAuthStore } from "../stores/authStore";
+import {
+  invalidateCatalogCache,
+  readCatalogCache,
+  writeCatalogCache,
+} from "../utils/catalogCache";
 import type {
   Account,
   AccountType,
@@ -153,6 +158,11 @@ export function extractErrorMessage(err: unknown): string {
   return "An unexpected error occurred";
 }
 
+export function warmupBackendHealth(): void {
+  const healthUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, "") + "/api/health";
+  fetch(healthUrl, { method: "GET" }).catch(() => undefined);
+}
+
 export const authApi = {
   register: async (payload: {
     name: string;
@@ -169,6 +179,11 @@ export const authApi = {
     password: string;
   }): Promise<AuthResponse> => {
     const res = await apiClient.post<AuthResponse>("/auth/login", payload);
+    return res.data;
+  },
+
+  demoLogin: async (): Promise<AuthResponse> => {
+    const res = await apiClient.post<AuthResponse>("/auth/demo-login");
     return res.data;
   },
 };
@@ -213,15 +228,24 @@ export const catalogApi = {
 };
 
 export const inventoryApi = {
+  getCachedProducts: (): Product[] | null => {
+    const businessId = useAuthStore.getState().activeBusinessId;
+    return businessId ? readCatalogCache(businessId) : null;
+  },
   listProducts: async (params?: {
     search?: string;
     low_stock?: boolean;
   }): Promise<Product[]> => {
     const res = await apiClient.get<Product[]>("/inventory/products", { params });
+    if (!params?.search && !params?.low_stock) {
+      const businessId = useAuthStore.getState().activeBusinessId;
+      if (businessId) writeCatalogCache(businessId, res.data);
+    }
     return res.data;
   },
   createProduct: async (payload: CreateProductPayload): Promise<Product> => {
     const res = await apiClient.post<Product>("/inventory/products", payload);
+    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
     return res.data;
   },
   updateProduct: async (
@@ -232,6 +256,7 @@ export const inventoryApi = {
       `/inventory/products/${productId}`,
       payload
     );
+    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
     return res.data;
   },
   listWarehouses: async (): Promise<Warehouse[]> => {
@@ -254,6 +279,7 @@ export const inventoryApi = {
       "/inventory/movements",
       payload
     );
+    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
     return res.data;
   },
 };
@@ -333,12 +359,14 @@ export const salesApi = {
   },
   create: async (payload: CreateSalePayload): Promise<Sale> => {
     const res = await apiClient.post<Sale>("/sales", payload);
+    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
     return res.data;
   },
   refund: async (saleId: string, reason: string): Promise<Sale> => {
     const res = await apiClient.post<Sale>(`/sales/${saleId}/refund`, {
       reason,
     });
+    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
     return res.data;
   },
 };
@@ -528,6 +556,7 @@ export const procurementApi = {
     const res = await apiClient.post<PurchaseOrder>(
       `/purchase-orders/${poId}/receive`
     );
+    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
     return res.data;
   },
   listSupplierProducts: async (

@@ -9,7 +9,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { DashboardLayout, NavSection } from "../../layouts/DashboardLayout";
 import {
@@ -28,14 +28,58 @@ import type {
   Sale,
 } from "../../types/api";
 import { formatDateTimeIST, formatINR, formatQty } from "../../utils/format";
-import { AIAssistantPage } from "../ai-assistant/AIAssistantPage";
-import { ApprovalsPage } from "../approvals/ApprovalsPage";
-import { BillingPage } from "../billing/BillingPage";
-import { CustomersPage } from "../customers/CustomersPage";
-import { FinancePage } from "../finance/FinancePage";
-import { InventoryPage } from "../inventory/InventoryPage";
-import { SalesPage } from "../sales/SalesPage";
-import { SuppliersPage } from "../suppliers/SuppliersPage";
+
+const AIAssistantPage = lazy(() =>
+  import("../ai-assistant/AIAssistantPage").then((m) => ({
+    default: m.AIAssistantPage,
+  }))
+);
+const ApprovalsPage = lazy(() =>
+  import("../approvals/ApprovalsPage").then((m) => ({
+    default: m.ApprovalsPage,
+  }))
+);
+const BillingPage = lazy(() =>
+  import("../billing/BillingPage").then((m) => ({ default: m.BillingPage }))
+);
+const CustomersPage = lazy(() =>
+  import("../customers/CustomersPage").then((m) => ({
+    default: m.CustomersPage,
+  }))
+);
+const FinancePage = lazy(() =>
+  import("../finance/FinancePage").then((m) => ({ default: m.FinancePage }))
+);
+const InventoryPage = lazy(() =>
+  import("../inventory/InventoryPage").then((m) => ({
+    default: m.InventoryPage,
+  }))
+);
+const SalesPage = lazy(() =>
+  import("../sales/SalesPage").then((m) => ({ default: m.SalesPage }))
+);
+const SuppliersPage = lazy(() =>
+  import("../suppliers/SuppliersPage").then((m) => ({
+    default: m.SuppliersPage,
+  }))
+);
+
+function SectionSkeleton() {
+  return (
+    <div className="space-y-4">
+      <div className="h-8 w-56 animate-pulse rounded-xl bg-[#FFF4E0]" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-32 animate-pulse rounded-3xl border border-[#24123A]/10 bg-white"
+          />
+        ))}
+      </div>
+      <div className="h-64 animate-pulse rounded-3xl border border-[#24123A]/10 bg-white" />
+    </div>
+  );
+}
 
 function isSameISTDate(iso: string, now: Date): boolean {
   const fmt = (d: Date) =>
@@ -159,24 +203,68 @@ export function OverviewPage({
   };
 
   const renderContent = () => {
-    if (activeSection === "inventory") return <InventoryPage />;
-    if (activeSection === "sales") return <SalesPage />;
-    if (activeSection === "billing") return <BillingPage />;
-    if (activeSection === "finance") return <FinancePage />;
-    if (activeSection === "customers") return <CustomersPage />;
-    if (activeSection === "suppliers") return <SuppliersPage />;
-
-    if (activeSection === "ai-assistant")
+    if (activeSection === "inventory") {
       return (
-        <AIAssistantPage
-          initialPrompt={queuedAiPrompt}
-          onInitialPromptConsumed={() => setQueuedAiPrompt(null)}
-          onApprovalChanged={refreshPendingApprovals}
-          onOpenApprovals={() => setActiveSection("approvals")}
-        />
+        <Suspense fallback={<SectionSkeleton />}>
+          <InventoryPage />
+        </Suspense>
       );
-    if (activeSection === "approvals")
-      return <ApprovalsPage onApprovalsChanged={refreshPendingApprovals} />;
+    }
+    if (activeSection === "sales") {
+      return (
+        <Suspense fallback={<SectionSkeleton />}>
+          <SalesPage />
+        </Suspense>
+      );
+    }
+    if (activeSection === "billing") {
+      return (
+        <Suspense fallback={<SectionSkeleton />}>
+          <BillingPage />
+        </Suspense>
+      );
+    }
+    if (activeSection === "finance") {
+      return (
+        <Suspense fallback={<SectionSkeleton />}>
+          <FinancePage />
+        </Suspense>
+      );
+    }
+    if (activeSection === "customers") {
+      return (
+        <Suspense fallback={<SectionSkeleton />}>
+          <CustomersPage />
+        </Suspense>
+      );
+    }
+    if (activeSection === "suppliers") {
+      return (
+        <Suspense fallback={<SectionSkeleton />}>
+          <SuppliersPage />
+        </Suspense>
+      );
+    }
+
+    if (activeSection === "ai-assistant") {
+      return (
+        <Suspense fallback={<SectionSkeleton />}>
+          <AIAssistantPage
+            initialPrompt={queuedAiPrompt}
+            onInitialPromptConsumed={() => setQueuedAiPrompt(null)}
+            onApprovalChanged={refreshPendingApprovals}
+            onOpenApprovals={() => setActiveSection("approvals")}
+          />
+        </Suspense>
+      );
+    }
+    if (activeSection === "approvals") {
+      return (
+        <Suspense fallback={<SectionSkeleton />}>
+          <ApprovalsPage onApprovalsChanged={refreshPendingApprovals} />
+        </Suspense>
+      );
+    }
 
     return (
       <div className="space-y-6">
@@ -501,14 +589,16 @@ export function OverviewPage({
               </button>
             </div>
             <div className="min-h-0 flex-1">
-              <AIAssistantPage
-                compact
-                onApprovalChanged={refreshPendingApprovals}
-                onOpenApprovals={() => {
-                  setAiDrawerOpen(false);
-                  setActiveSection("approvals");
-                }}
-              />
+              <Suspense fallback={<SectionSkeleton />}>
+                <AIAssistantPage
+                  compact
+                  onApprovalChanged={refreshPendingApprovals}
+                  onOpenApprovals={() => {
+                    setAiDrawerOpen(false);
+                    setActiveSection("approvals");
+                  }}
+                />
+              </Suspense>
             </div>
           </div>
         </div>

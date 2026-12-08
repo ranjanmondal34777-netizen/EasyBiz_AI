@@ -57,7 +57,13 @@ export function SalesPage() {
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
-    setLoading(true);
+    const cached = inventoryApi.getCachedProducts();
+    if (cached && cached.length > 0) {
+      setProducts(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [prods, custs, saleList] = await Promise.all([

@@ -99,11 +99,34 @@ function MorningStockDemo() {
 
 function NoonBillingDemo() {
   const [cart, setCart] = useState<Record<number, number>>({ 0: 1, 3: 2 });
-  const lines = Object.entries(cart).map(([idx, qty]) => ({
-    item: PRODUCTS[Number(idx)],
-    qty,
-  }));
+  const lines = Object.entries(cart)
+    .filter(([, qty]) => qty > 0)
+    .map(([idx, qty]) => ({
+      idx: Number(idx),
+      item: PRODUCTS[Number(idx)],
+      qty,
+    }));
   const total = lines.reduce((sum, line) => sum + line.item[1] * line.qty, 0);
+
+  const decrementLine = (idx: number) => {
+    setCart((prev) => {
+      const next = (prev[idx] || 0) - 1;
+      if (next <= 0) {
+        const copy = { ...prev };
+        delete copy[idx];
+        return copy;
+      }
+      return { ...prev, [idx]: next };
+    });
+  };
+
+  const removeLine = (idx: number) => {
+    setCart((prev) => {
+      const copy = { ...prev };
+      delete copy[idx];
+      return copy;
+    });
+  };
 
   return (
     <div className={demoCard}>
@@ -125,14 +148,36 @@ function NoonBillingDemo() {
       </div>
       <div className="mt-4 border-t-2 border-dashed border-slate-300 pt-3" aria-live="polite">
         {lines.length === 0 && <p>Tap a product to start a bill.</p>}
-        {lines.map((line) => (
-          <div key={line.item[0]} className="flex justify-between">
-            <span>
-              {line.item[0]} × {line.qty}
-            </span>
-            <span>{formatINR(line.item[1] * line.qty)}</span>
-          </div>
-        ))}
+        <div className="space-y-1.5">
+          {lines.map((line) => (
+            <div key={line.item[0]} className="flex items-center justify-between gap-2 text-base">
+              <span className="min-w-0 truncate">
+                {line.item[0]} × {line.qty}
+              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="font-semibold tabular-nums">
+                  {formatINR(line.item[1] * line.qty)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => decrementLine(line.idx)}
+                  aria-label={`Decrease ${line.item[0]} quantity`}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-xs font-bold hover:bg-[#FFD76A] ${focusRing}`}
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeLine(line.idx)}
+                  aria-label={`Remove ${line.item[0]} from bill`}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full bg-[#FF5C8A]/15 text-xs font-bold text-[#9F1239] hover:bg-[#FF5C8A]/25 ${focusRing}`}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
         <div className={`${displayFont} mt-3 flex items-center justify-between text-2xl font-extrabold`}>
           <span>Total</span>
           <span>{formatINR(total)}</span>
@@ -193,12 +238,12 @@ function EveningSalesDemo() {
 function NightAssistantDemo() {
   const prompts: [string, string][] = [
     [
-      "How was today?",
-      "Sales were ₹25,000 and expenses ₹8,000. ₹4,500 is still to be paid to you.",
+      "What should I order?",
+      "Atta and oil are low. I drafted a Purchase Order (₹3,836) for Gopal Traders waiting for your approval.",
     ],
     [
-      "What should I order?",
-      "Atta and oil are low. I can draft a purchase order for you to approve.",
+      "How was today?",
+      "Sales were ₹25,000 and expenses ₹8,000. ₹4,500 is still to be paid to you.",
     ],
     [
       "Who has not paid?",
@@ -206,18 +251,36 @@ function NightAssistantDemo() {
     ],
   ];
   const [active, setActive] = useState(0);
+  const [poApproved, setPoApproved] = useState(false);
 
   return (
     <div className={demoCard}>
-      <div className="min-h-[190px]" aria-live="polite">
+      <div className="min-h-[210px]" aria-live="polite">
         <p className="ml-auto w-fit rounded-3xl rounded-br-md bg-[#6C5CE7] px-4 py-2 text-white">
           {prompts[active][0]}
         </p>
-        <p className="mt-3 w-fit max-w-[90%] rounded-3xl rounded-bl-md bg-[#FFF4E0] px-4 py-3">
-          {prompts[active][1]}
-        </p>
+        <div className="mt-3 w-fit max-w-[92%] rounded-3xl rounded-bl-md bg-[#FFF4E0] px-4 py-3">
+          <p>{prompts[active][1]}</p>
+          {active === 0 && (
+            <div className="mt-3">
+              {poApproved ? (
+                <p className="inline-flex items-center gap-1.5 rounded-full bg-[#2EC4A6]/20 px-3.5 py-1.5 text-sm font-bold text-[#147A65]">
+                  ✓ Approved — PO #PO-2026-041 queued for Gopal Traders
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPoApproved(true)}
+                  className={`rounded-full bg-[#2EC4A6] px-4 py-2 text-sm font-extrabold text-[#24123A] shadow-sm transition hover:bg-[#26B094] ${focusRing}`}
+                >
+                  Approve Purchase Order
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         {prompts.map(([question], idx) => (
           <button
             type="button"
@@ -271,7 +334,29 @@ const SECTIONS = [
   },
 ];
 
+type TrustModalTopic = "privacy" | "terms" | "support" | null;
+
+const TRUST_CONTENT: Record<
+  Exclude<TrustModalTopic, null>,
+  { title: string; body: string }
+> = {
+  privacy: {
+    title: "Privacy Policy",
+    body: "Each business workspace on EasyBiz AI is strictly isolated by X-Business-ID tenant boundaries. Passwords are hashed with Argon2id, sensitive tokens/API keys are redacted from logs, and store data is never shared across tenants.",
+  },
+  terms: {
+    title: "Terms of Service",
+    body: "EasyBiz AI assists retail & grocery SMBs with POS billing, GST splits, and double-entry bookkeeping drafts. Human-in-the-loop approvals ensure all supplier Purchase Orders and customer messages require explicit Owner or Manager authorization.",
+  },
+  support: {
+    title: "Support",
+    body: "Need help setting up GSTIN, supplier pricing links, or team roles? Reach our India onboarding desk at support@easybiz.in or open the Live Demo Store on the login page to explore sample workflows.",
+  },
+};
+
 export default function LandingPage() {
+  const [trustModal, setTrustModal] = useState<TrustModalTopic>(null);
+
   return (
     <div className="min-h-screen overflow-x-clip bg-[#24123A] font-['Plus_Jakarta_Sans',sans-serif] text-lg text-[#24123A]">
       <style>{`
@@ -377,8 +462,68 @@ export default function LandingPage() {
       </section>
 
       <footer className="py-8 text-center text-white">
-        © {new Date().getFullYear()} EasyBiz AI. Made in India for small businesses.
+        <div className={`${container} flex flex-col items-center justify-between gap-4 text-sm sm:flex-row`}>
+          <p>© {new Date().getFullYear()} EasyBiz AI. Made in India for small businesses.</p>
+          <div className="flex items-center gap-6 font-bold">
+            <button
+              type="button"
+              onClick={() => setTrustModal("privacy")}
+              className={`hover:underline ${focusRing}`}
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => setTrustModal("terms")}
+              className={`hover:underline ${focusRing}`}
+            >
+              Terms of Service
+            </button>
+            <button
+              type="button"
+              onClick={() => setTrustModal("support")}
+              className={`hover:underline ${focusRing}`}
+            >
+              Support
+            </button>
+          </div>
+        </div>
       </footer>
+
+      {trustModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#24123A]/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="trust-modal-title"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 text-[#24123A] shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 id="trust-modal-title" className={`${displayFont} text-2xl font-extrabold`}>
+                {TRUST_CONTENT[trustModal].title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setTrustModal(null)}
+                aria-label="Close modal"
+                className={`rounded-full px-3 py-1 text-lg font-bold hover:bg-[#FFF4E0] ${focusRing}`}
+              >
+                ×
+              </button>
+            </div>
+            <p className="mt-3 text-base leading-relaxed text-slate-700">
+              {TRUST_CONTENT[trustModal].body}
+            </p>
+            <button
+              type="button"
+              onClick={() => setTrustModal(null)}
+              className={`${pillBtn} mt-6 w-full bg-[#24123A] py-2.5 text-sm text-white`}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

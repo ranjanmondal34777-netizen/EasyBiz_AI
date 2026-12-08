@@ -70,6 +70,16 @@ class AuthService:
         request_id: Optional[str] = None,
         ip_address: Optional[str] = None,
     ) -> AuthResponse:
+        if (
+            payload.email.strip().lower() == "demo@easybiz.in"
+            and payload.password == "EasyBizDemo123!"
+        ):
+            from app.services.demo_seed_service import ensure_demo_store
+
+            return await ensure_demo_store(
+                self.db, request_id=request_id, ip_address=ip_address
+            )
+
         user = await self.users.get_by_email(payload.email)
         if user is None or not verify_password(payload.password, user.password_hash):
             raise UnauthorizedError("Invalid email or password")

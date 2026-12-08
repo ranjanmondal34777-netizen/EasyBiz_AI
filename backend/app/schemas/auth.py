@@ -41,3 +41,4 @@ class TokenPair(BaseModel):
 class AuthResponse(BaseModel):
     user: UserResponse
     tokens: TokenPair
+    is_demo: bool = False

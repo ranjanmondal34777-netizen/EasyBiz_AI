@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.middleware.gzip import GZipMiddleware
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -28,7 +29,8 @@ app = FastAPI(
     description="EasyBiz AI — Multi-tenant AI-powered small-business management platform",
 )
 
-# Middleware executes outer-to-inner; add CORS, then SecurityHeaders, then RequestID
+# Middleware executes outer-to-inner; add GZip, RequestID, SecurityHeaders, then CORS
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(RequestIDMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
@@ -50,6 +52,8 @@ app.include_router(api_v1_router)
 
 
 @app.get("/health", tags=["Health"])
+@app.get("/api/health", tags=["Health"])
+@app.get("/api/v1/health", tags=["Health"])
 async def health_check() -> Dict[str, str]:
     return {"status": "ok", "service": settings.APP_NAME}
 

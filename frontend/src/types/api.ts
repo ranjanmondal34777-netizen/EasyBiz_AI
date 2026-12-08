@@ -18,6 +18,7 @@ export interface TokenPair {
 export interface AuthResponse {
   user: User;
   tokens: TokenPair;
+  is_demo?: boolean;
 }
 
 export interface Branch {

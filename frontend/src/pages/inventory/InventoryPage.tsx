@@ -1,10 +1,14 @@
 import {
   AlertTriangle,
   ArrowUpDown,
+  Calendar,
+  CheckCircle2,
   FolderPlus,
   Package,
+  Pencil,
   Plus,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
@@ -19,7 +23,13 @@ import {
   getTabCache,
   useDashboardCacheStore,
 } from "../../stores/dashboardCacheStore";
-import type { Category, Product, Unit, Warehouse } from "../../types/api";
+import type {
+  Category,
+  Product,
+  Unit,
+  Warehouse,
+  WriteOffReason,
+} from "../../types/api";
 import { formatINR, formatQty } from "../../utils/format";
 
 export function InventoryPage() {
@@ -40,14 +50,27 @@ export function InventoryPage() {
 
   const [search, setSearch] = useState("");
   const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [expiringSoonOnly, setExpiringSoonOnly] = useState(false);
   const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Add Product modal state
+  // Adjust / Write-Off drawer mode
+  const [drawerMode, setDrawerMode] = useState<"write_off" | "adjust">(
+    "write_off"
+  );
+  const [woQty, setWoQty] = useState("1");
+  const [woReason, setWoReason] = useState<WriteOffReason>("damaged");
+  const [woNotes, setWoNotes] = useState("");
+
+  // Add / Edit Product modal state
   const [showAddProduct, setShowAddProduct] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [prodName, setProdName] = useState("");
   const [prodSku, setProdSku] = useState("");
   const [prodBarcode, setProdBarcode] = useState("");
+  const [prodBatchNumber, setProdBatchNumber] = useState("");
+  const [prodExpiryDate, setProdExpiryDate] = useState("");
   const [prodCategoryId, setProdCategoryId] = useState("");
   const [prodUnitId, setProdUnitId] = useState("");
   const [prodCost, setProdCost] = useState("0.00");
@@ -74,7 +97,7 @@ export function InventoryPage() {
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
-    const isDefaultView = !search.trim() && !lowStockOnly;
+    const isDefaultView = !search.trim() && !lowStockOnly && !expiringSoonOnly;
     const cached = isDefaultView
       ? getTabCache(activeBusinessId, "inventory")
       : undefined;
@@ -95,6 +118,7 @@ export function InventoryPage() {
         inventoryApi.listProducts({
           search: search.trim() || undefined,
           low_stock: lowStockOnly || undefined,
+          expiring_soon: expiringSoonOnly || undefined,
         }),
         catalogApi.listCategories(),
         catalogApi.listUnits(),
@@ -124,33 +148,100 @@ export function InventoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId, search, lowStockOnly, prodUnitId, adjWarehouseId, setTabCache]);
+  }, [
+    activeBusinessId,
+    search,
+    lowStockOnly,
+    expiringSoonOnly,
+    prodUnitId,
+    adjWarehouseId,
+    setTabCache,
+  ]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const handleCreateProduct = async (e: FormEvent) => {
+  const openAddProductModal = () => {
+    setEditingProduct(null);
+    setProdName("");
+    setProdSku("");
+    setProdBarcode("");
+    setProdBatchNumber("");
+    setProdExpiryDate("");
+    setProdCategoryId("");
+    const pcs = units.find((u) => u.symbol === "pcs") ?? units[0];
+    setProdUnitId(pcs?.id ?? "");
+    setProdCost("0.00");
+    setProdPrice("");
+    setProdTax("0.00");
+    setProdReorder("5");
+    setProdOpeningStock("0");
+    setShowAddProduct(true);
+  };
+
+  const openEditProductModal = (prod: Product) => {
+    setEditingProduct(prod);
+    setProdName(prod.name);
+    setProdSku(prod.sku);
+    setProdBarcode(prod.barcode ?? "");
+    setProdBatchNumber(prod.batch_number ?? "");
+    setProdExpiryDate(prod.expiry_date ?? "");
+    setProdCategoryId(prod.category_id ?? "");
+    setProdUnitId(prod.unit_id ?? "");
+    setProdCost(prod.cost_price);
+    setProdPrice(prod.selling_price);
+    setProdTax(prod.tax_rate);
+    setProdReorder(prod.reorder_level);
+    setProdOpeningStock(prod.current_stock);
+    setShowAddProduct(true);
+  };
+
+  const handleSaveProduct = async (e: FormEvent) => {
     e.preventDefault();
     setSavingProduct(true);
     setError(null);
+    setSuccessMsg(null);
     try {
-      await inventoryApi.createProduct({
-        name: prodName,
-        sku: prodSku,
-        barcode: prodBarcode.trim() || undefined,
-        category_id: prodCategoryId || null,
-        unit_id: prodUnitId || null,
-        cost_price: prodCost || "0.00",
-        selling_price: prodPrice,
-        tax_rate: prodTax || "0.00",
-        reorder_level: prodReorder || "0",
-        opening_stock: prodOpeningStock || "0",
-      });
+      if (editingProduct) {
+        await inventoryApi.updateProduct(editingProduct.id, {
+          name: prodName,
+          sku: prodSku,
+          barcode: prodBarcode.trim() || null,
+          batch_number: prodBatchNumber.trim() || null,
+          expiry_date: prodExpiryDate || null,
+          category_id: prodCategoryId || null,
+          unit_id: prodUnitId || null,
+          cost_price: prodCost || "0.00",
+          selling_price: prodPrice,
+          tax_rate: prodTax || "0.00",
+          reorder_level: prodReorder || "0",
+        });
+        setSuccessMsg(`Updated ${prodName}.`);
+      } else {
+        await inventoryApi.createProduct({
+          name: prodName,
+          sku: prodSku,
+          barcode: prodBarcode.trim() || undefined,
+          batch_number: prodBatchNumber.trim() || null,
+          expiry_date: prodExpiryDate || null,
+          category_id: prodCategoryId || null,
+          unit_id: prodUnitId || null,
+          cost_price: prodCost || "0.00",
+          selling_price: prodPrice,
+          tax_rate: prodTax || "0.00",
+          reorder_level: prodReorder || "0",
+          opening_stock: prodOpeningStock || "0",
+        });
+        setSuccessMsg(`Added ${prodName} to inventory.`);
+      }
       setShowAddProduct(false);
+      setEditingProduct(null);
       setProdName("");
       setProdSku("");
       setProdBarcode("");
+      setProdBatchNumber("");
+      setProdExpiryDate("");
       setProdPrice("");
       setProdOpeningStock("0");
       await loadData();
@@ -183,6 +274,7 @@ export function InventoryPage() {
     if (!adjustProduct) return;
     setSavingAdj(true);
     setError(null);
+    setSuccessMsg(null);
     try {
       await inventoryApi.recordMovement({
         product_id: adjustProduct.id,
@@ -191,9 +283,40 @@ export function InventoryPage() {
         quantity_delta: adjDelta,
         notes: adjNotes,
       });
+      setSuccessMsg(`Stock movement recorded for ${adjustProduct.name}.`);
       setAdjustProduct(null);
       setAdjDelta("");
       setAdjNotes("");
+      await loadData();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSavingAdj(false);
+    }
+  };
+
+  const handleWriteOff = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!adjustProduct) return;
+    setSavingAdj(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await inventoryApi.writeOff({
+        product_id: adjustProduct.id,
+        warehouse_id: adjWarehouseId || null,
+        quantity: woQty,
+        reason: woReason,
+        notes: woNotes.trim() || undefined,
+      });
+      setSuccessMsg(
+        `Wrote off ${woQty} ${adjustProduct.unit_symbol} of ${adjustProduct.name} (${woReason}); logged ${formatINR(
+          res.loss_amount
+        )} inventory loss expense.`
+      );
+      setAdjustProduct(null);
+      setWoQty("1");
+      setWoNotes("");
       await loadData();
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -225,7 +348,7 @@ export function InventoryPage() {
           </button>
           <button
             type="button"
-            onClick={() => setShowAddProduct(true)}
+            onClick={openAddProductModal}
             className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-700"
           >
             <Plus className="h-4 w-4" />
@@ -237,6 +360,12 @@ export function InventoryPage() {
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
+        </div>
+      )}
+      {successMsg && (
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {successMsg}
         </div>
       )}
 
@@ -252,15 +381,30 @@ export function InventoryPage() {
             className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           />
         </div>
-        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
-          <input
-            type="checkbox"
-            checked={lowStockOnly}
-            onChange={(e) => setLowStockOnly(e.target.checked)}
-            className="h-4 w-4 rounded border-slate-300 text-brand-600"
-          />
-          Low-stock alerts only
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={lowStockOnly}
+              onChange={(e) => setLowStockOnly(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-brand-600"
+            />
+            Low-stock alerts only
+          </label>
+          <button
+            type="button"
+            onClick={() => setExpiringSoonOnly((prev) => !prev)}
+            aria-pressed={expiringSoonOnly}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+              expiringSoonOnly
+                ? "border-amber-400 bg-amber-100 text-amber-900 shadow-sm"
+                : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-amber-50 hover:text-amber-800"
+            }`}
+          >
+            <Calendar className="h-3.5 w-3.5" />
+            Expiring Soon (≤ 15 days)
+          </button>
+        </div>
       </div>
 
       {/* Product Table */}
@@ -300,6 +444,7 @@ export function InventoryPage() {
                       <p className="font-semibold text-slate-900">{prod.name}</p>
                       <p className="text-xs text-slate-500">
                         Tax: {prod.tax_rate}% · Cost: {formatINR(prod.cost_price)}
+                        {prod.batch_number ? ` · Batch: ${prod.batch_number}` : ""}
                       </p>
                     </td>
                     <td className="px-4 py-3 text-slate-600">
@@ -320,31 +465,61 @@ export function InventoryPage() {
                       {formatQty(prod.current_stock)} {prod.unit_symbol}
                     </td>
                     <td className="px-4 py-3">
-                      {prod.is_low_stock ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
-                          <AlertTriangle className="h-3 w-3" />
-                          Low Stock (≤ {formatQty(prod.reorder_level)})
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                          In Stock
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {prod.is_low_stock ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+                            <AlertTriangle className="h-3 w-3" />
+                            Low Stock (≤ {formatQty(prod.reorder_level)})
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                            In Stock
+                          </span>
+                        )}
+                        {prod.is_expired ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">
+                            Expired {Math.abs(prod.days_to_expiry ?? 0)}d ago
+                          </span>
+                        ) : prod.is_expiring_soon ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                            Expires in {prod.days_to_expiry ?? 0}d
+                          </span>
+                        ) : prod.expiry_date ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                            Fresh · {prod.expiry_date}
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAdjustProduct(prod);
-                          setAdjType("purchase_in");
-                          setAdjDelta("");
-                          setAdjNotes("");
-                        }}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        <ArrowUpDown className="h-3.5 w-3.5" />
-                        Adjust Stock
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditProductModal(prod)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          title="Edit Product & Batch / Expiry"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdjustProduct(prod);
+                            setDrawerMode("write_off");
+                            setWoQty("1");
+                            setWoReason("damaged");
+                            setWoNotes("");
+                            setAdjType("purchase_in");
+                            setAdjDelta("");
+                            setAdjNotes("");
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-[#FFF4E0]"
+                        >
+                          <ArrowUpDown className="h-3.5 w-3.5" />
+                          Write Off / Adjust Stock
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -403,22 +578,27 @@ export function InventoryPage() {
         </div>
       )}
 
-      {/* Add Product Modal */}
+      {/* Add / Edit Product Modal */}
       {showAddProduct && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-bold text-slate-900">Add Product</h3>
+              <h3 className="text-lg font-bold text-slate-900">
+                {editingProduct ? `Edit ${editingProduct.name}` : "Add Product"}
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowAddProduct(false)}
+                onClick={() => {
+                  setShowAddProduct(false);
+                  setEditingProduct(null);
+                }}
                 className="rounded p-1 text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateProduct} className="space-y-3.5">
+            <form onSubmit={handleSaveProduct} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
                   Product name *
@@ -557,16 +737,44 @@ export function InventoryPage() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
+                {!editingProduct && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Opening Stock
+                    </label>
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0"
+                      value={prodOpeningStock}
+                      onChange={(e) => setProdOpeningStock(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Opening Stock
+                    Batch Number (optional)
                   </label>
                   <input
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    value={prodOpeningStock}
-                    onChange={(e) => setProdOpeningStock(e.target.value)}
+                    type="text"
+                    value={prodBatchNumber}
+                    onChange={(e) => setProdBatchNumber(e.target.value)}
+                    placeholder="e.g., OIL-B2612"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Expiry Date (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={prodExpiryDate}
+                    onChange={(e) => setProdExpiryDate(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
@@ -575,7 +783,10 @@ export function InventoryPage() {
               <div className="flex justify-end gap-2 pt-3">
                 <button
                   type="button"
-                  onClick={() => setShowAddProduct(false)}
+                  onClick={() => {
+                    setShowAddProduct(false);
+                    setEditingProduct(null);
+                  }}
                   className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700"
                 >
                   Cancel
@@ -585,7 +796,13 @@ export function InventoryPage() {
                   disabled={savingProduct}
                   className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
                 >
-                  {savingProduct ? "Adding..." : "Create Product"}
+                  {savingProduct
+                    ? editingProduct
+                      ? "Saving..."
+                      : "Adding..."
+                    : editingProduct
+                      ? "Save Changes"
+                      : "Create Product"}
                 </button>
               </div>
             </form>
@@ -593,13 +810,15 @@ export function InventoryPage() {
         </div>
       )}
 
-      {/* Adjust Stock Drawer */}
+      {/* Write Off / Adjust Stock Drawer */}
       {adjustProduct && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40">
-          <div className="flex h-full w-full max-w-md flex-col bg-white p-6 shadow-2xl">
-            <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-3">
+          <div className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Adjust Stock</h3>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Write Off / Adjust Stock
+                </h3>
                 <p className="text-xs text-slate-500">
                   {adjustProduct.name} · Current:{" "}
                   {formatQty(adjustProduct.current_stock)}{" "}
@@ -615,93 +834,214 @@ export function InventoryPage() {
               </button>
             </div>
 
-            <form onSubmit={handleAdjustStock} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Warehouse
-                </label>
-                <select
-                  value={adjWarehouseId}
-                  onChange={(e) => setAdjWarehouseId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  {warehouses.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="mb-4 grid grid-cols-2 rounded-xl bg-[#FFF4E0] p-1">
+              <button
+                type="button"
+                onClick={() => setDrawerMode("write_off")}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  drawerMode === "write_off"
+                    ? "bg-[#24123A] text-white shadow-sm"
+                    : "text-[#24123A]/80 hover:bg-white/70"
+                }`}
+              >
+                Write Off Loss
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerMode("adjust")}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  drawerMode === "adjust"
+                    ? "bg-[#24123A] text-white shadow-sm"
+                    : "text-[#24123A]/80 hover:bg-white/70"
+                }`}
+              >
+                Restock / Adjust
+              </button>
+            </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Movement Type
-                </label>
-                <select
-                  value={adjType}
-                  onChange={(e) =>
-                    setAdjType(
-                      e.target.value as
-                        | "purchase_in"
-                        | "adjustment"
-                        | "opening_stock"
-                    )
-                  }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  <option value="purchase_in">Purchase / Stock In (+)</option>
-                  <option value="adjustment">Manual Adjustment (+/-)</option>
-                  <option value="opening_stock">Opening Stock (+)</option>
-                </select>
-              </div>
+            {drawerMode === "write_off" ? (
+              <form onSubmit={handleWriteOff} className="space-y-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Warehouse
+                  </label>
+                  <select
+                    value={adjWarehouseId}
+                    onChange={(e) => setAdjWarehouseId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    {warehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Quantity Change ({adjustProduct.unit_symbol})
-                </label>
-                <input
-                  type="number"
-                  step="0.001"
-                  required
-                  value={adjDelta}
-                  onChange={(e) => setAdjDelta(e.target.value)}
-                  placeholder="e.g. 25 or -2"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Write-Off Reason *
+                  </label>
+                  <select
+                    value={woReason}
+                    onChange={(e) =>
+                      setWoReason(e.target.value as WriteOffReason)
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
+                  >
+                    <option value="damaged">Damaged (Leaked / Torn)</option>
+                    <option value="expired">Expired</option>
+                    <option value="shrinkage">Shrinkage / Spoilage</option>
+                  </select>
+                </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Mandatory Reason / Notes *
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  minLength={2}
-                  value={adjNotes}
-                  onChange={(e) => setAdjNotes(e.target.value)}
-                  placeholder="Supplier delivery #INV-202, or damaged stock write-off"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Quantity to Write Off ({adjustProduct.unit_symbol}) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    max={adjustProduct.current_stock}
+                    required
+                    value={woQty}
+                    onChange={(e) => setWoQty(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold tabular-nums"
+                  />
+                  <p className="mt-1 text-xs text-slate-500">
+                    Logs an inventory loss expense in Finance &amp; Ledger:{" "}
+                    <strong>
+                      {formatINR(
+                        (Number(woQty) || 0) *
+                          (Number(adjustProduct.cost_price) > 0
+                            ? Number(adjustProduct.cost_price)
+                            : Number(adjustProduct.selling_price))
+                      )}
+                    </strong>
+                  </p>
+                </div>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAdjustProduct(null)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingAdj}
-                  className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
-                >
-                  {savingAdj ? "Recording..." : "Record Movement"}
-                </button>
-              </div>
-            </form>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Notes (optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={woNotes}
+                    onChange={(e) => setWoNotes(e.target.value)}
+                    placeholder="e.g. Leaked pouch / expired shelf stock"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustProduct(null)}
+                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingAdj}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#9F1239] px-4 py-2 text-sm font-semibold text-white hover:bg-[#881337] disabled:opacity-60"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {savingAdj ? "Recording..." : "Record Write-Off"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleAdjustStock} className="space-y-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Warehouse
+                  </label>
+                  <select
+                    value={adjWarehouseId}
+                    onChange={(e) => setAdjWarehouseId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    {warehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Movement Type
+                  </label>
+                  <select
+                    value={adjType}
+                    onChange={(e) =>
+                      setAdjType(
+                        e.target.value as
+                          | "purchase_in"
+                          | "adjustment"
+                          | "opening_stock"
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="purchase_in">Purchase / Stock In (+)</option>
+                    <option value="adjustment">Manual Adjustment (+/-)</option>
+                    <option value="opening_stock">Opening Stock (+)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Quantity Change ({adjustProduct.unit_symbol})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    required
+                    value={adjDelta}
+                    onChange={(e) => setAdjDelta(e.target.value)}
+                    placeholder="e.g. 25 or -2"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Mandatory Reason / Notes *
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    minLength={2}
+                    value={adjNotes}
+                    onChange={(e) => setAdjNotes(e.target.value)}
+                    placeholder="Supplier delivery #INV-202, or stock count adjustment"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustProduct(null)}
+                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingAdj}
+                    className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                  >
+                    {savingAdj ? "Recording..." : "Record Movement"}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -1,6 +1,8 @@
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, Optional
 import uuid
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -31,6 +33,11 @@ class StockSummaryInput(BaseModel):
 
 class RecentMovementsInput(BaseModel):
     limit: int = Field(default=15, ge=1, le=50)
+
+
+class ExpiringProductsInput(BaseModel):
+    days_ahead: int = Field(default=15, ge=1, le=90)
+    limit: int = Field(default=25, ge=1, le=100)
 
 
 async def get_low_stock_products(
@@ -73,11 +80,21 @@ async def get_stock_summary(
     cost_valuation = Decimal("0.00")
     retail_valuation = Decimal("0.00")
 
+    today_ist = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    expiring_soon_count = 0
+    expired_count = 0
+
     for product, stock in rows:
         if stock <= product.reorder_level:
             low_stock_count += 1
         if stock <= Decimal("0.000"):
             out_of_stock_count += 1
+        if product.expiry_date is not None:
+            days = (product.expiry_date - today_ist).days
+            if days < 0:
+                expired_count += 1
+            elif days <= 15:
+                expiring_soon_count += 1
         cost_valuation += stock * product.cost_price
         retail_valuation += stock * product.selling_price
 
@@ -85,8 +102,44 @@ async def get_stock_summary(
         "total_active_skus": total_skus,
         "low_stock_count": low_stock_count,
         "out_of_stock_count": out_of_stock_count,
+        "expiring_soon_count": expiring_soon_count,
+        "expired_count": expired_count,
         "cost_valuation_inr": f"{cost_valuation:.2f}",
         "retail_valuation_inr": f"{retail_valuation:.2f}",
+    }
+
+
+async def get_expiring_products(
+    tenant: TenantContext, db: AsyncSession, args: ExpiringProductsInput
+) -> Dict[str, Any]:
+    rows = await CatalogRepository(db).list_products_with_stock(
+        tenant, expiring_soon_only=True, expiry_window_days=args.days_ahead
+    )
+    today_ist = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    items = []
+    for product, stock in rows[: args.limit]:
+        assert product.expiry_date is not None
+        days = (product.expiry_date - today_ist).days
+        items.append(
+            {
+                "product_id": str(product.id),
+                "sku": sanitize_untrusted_text(product.sku, 64),
+                "name": sanitize_untrusted_text(product.name, 140),
+                "batch_number": sanitize_untrusted_text(product.batch_number, 64),
+                "expiry_date": product.expiry_date.isoformat(),
+                "days_to_expiry": days,
+                "status": "expired" if days < 0 else "expiring_soon",
+                "current_stock": str(stock),
+                "unit": product.unit.symbol,
+                "selling_price_inr": str(product.selling_price),
+                "cost_price_inr": str(product.cost_price),
+            }
+        )
+    items.sort(key=lambda it: it["days_to_expiry"])
+    return {
+        "window_days": args.days_ahead,
+        "expiring_count": len(items),
+        "items": items,
     }
 
 
@@ -145,5 +198,13 @@ INVENTORY_TOOLS = (
         allowed_roles=INVENTORY_ROLES,
         input_schema=RecentMovementsInput,
         handler=get_recent_stock_movements,  # type: ignore[arg-type]
+    ),
+    ToolSpec(
+        name="get_expiring_products",
+        agent_slug="inventory_agent",
+        description="Get expired products and products expiring within the next 15 days for clearance discounting or write-off.",
+        allowed_roles=INVENTORY_ROLES,
+        input_schema=ExpiringProductsInput,
+        handler=get_expiring_products,  # type: ignore[arg-type]
     ),
 )

@@ -1,6 +1,8 @@
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import List, Optional, Tuple
 import uuid
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -122,6 +124,8 @@ class CatalogRepository:
         *,
         search: Optional[str] = None,
         low_stock_only: bool = False,
+        expiring_soon_only: bool = False,
+        expiry_window_days: int = 15,
         include_inactive: bool = False,
     ) -> List[Tuple[Product, Decimal]]:
         stock_subq = (
@@ -157,11 +161,20 @@ class CatalogRepository:
                     Product.name.ilike(pattern),
                     Product.sku.ilike(pattern),
                     Product.barcode.ilike(pattern),
+                    Product.batch_number.ilike(pattern),
                 )
             )
 
         if low_stock_only:
             stmt = stmt.where(total_stock_expr <= Product.reorder_level)
+
+        if expiring_soon_only:
+            today_ist = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+            cutoff = today_ist + timedelta(days=expiry_window_days)
+            stmt = stmt.where(
+                Product.expiry_date.is_not(None),
+                Product.expiry_date <= cutoff,
+            )
 
         stmt = stmt.order_by(Product.name.asc())
         rows = (await self.db.execute(stmt)).all()

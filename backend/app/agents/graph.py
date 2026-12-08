@@ -38,6 +38,7 @@ def _build_cards_for_agent(
     if agent_slug == "inventory_agent":
         low = tool_results.get("get_low_stock_products", {})
         summary = tool_results.get("get_stock_summary", {})
+        exp = tool_results.get("get_expiring_products", {})
         cards.append(
             {
                 "type": "inventory_summary",
@@ -52,11 +53,15 @@ def _build_cards_for_agent(
                         "value": str(low.get("low_stock_count", 0)),
                     },
                     {
+                        "label": "Expiring ≤15d",
+                        "value": str(exp.get("expiring_count", 0)),
+                    },
+                    {
                         "label": "Retail Stock Value",
                         "value": f"₹{summary.get('retail_valuation_inr', '0.00')}",
                     },
                 ],
-                "items": low.get("items", [])[:8],
+                "items": (exp.get("items", []) + low.get("items", []))[:8],
             }
         )
 
@@ -212,9 +217,11 @@ def _build_deterministic_fallback_reply(
         inv = agent_outputs["inventory_agent"]
         summary = inv.get("get_stock_summary", {})
         low = inv.get("get_low_stock_products", {})
+        exp = inv.get("get_expiring_products", {})
         lines.append(
             f"\n**Inventory:** {summary.get('total_active_skus', 0)} active SKUs, "
             f"{low.get('low_stock_count', 0)} low-stock item(s), "
+            f"{exp.get('expiring_count', 0)} expiring/expired item(s) within 15 days, "
             f"retail stock value ₹{summary.get('retail_valuation_inr', '0.00')}."
         )
         for item in low.get("items", [])[:5]:
@@ -222,6 +229,19 @@ def _build_deterministic_fallback_reply(
                 f"- {item['name']} ({item['sku']}): {item['current_stock']} {item['unit']} "
                 f"(reorder level {item['reorder_level']}, gap {item['reorder_gap']})"
             )
+        if exp.get("items"):
+            lines.append("\n**Expiring / Clearance Candidates (≤ 15 days):**")
+            for item in exp["items"][:5]:
+                days = item["days_to_expiry"]
+                status_note = (
+                    f"EXPIRED {abs(days)}d ago — recommend Write Off"
+                    if days < 0
+                    else f"expires in {days}d ({item['expiry_date']}) — recommend clearance discount"
+                )
+                batch_txt = f" [Batch {item['batch_number']}]" if item.get("batch_number") else ""
+                lines.append(
+                    f"- {item['name']} ({item['sku']}){batch_txt}: {item['current_stock']} {item['unit']} at ₹{item['selling_price_inr']} ({status_note})"
+                )
 
     if "finance_agent" in agent_outputs:
         fin_out = agent_outputs["finance_agent"]
@@ -364,6 +384,7 @@ def build_agent_graph(
         agent_tool_plan: Dict[str, List[tuple[str, Dict[str, Any]]]] = {
             "inventory_agent": [
                 ("get_low_stock_products", {}),
+                ("get_expiring_products", {}),
                 ("get_stock_summary", {}),
                 ("get_recent_stock_movements", {}),
             ],

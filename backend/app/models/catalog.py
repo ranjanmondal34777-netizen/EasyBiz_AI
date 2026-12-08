@@ -1,9 +1,11 @@
+from datetime import date
 from decimal import Decimal
 from typing import Optional
 import uuid
 
 from sqlalchemy import (
     Boolean,
+    Date,
     ForeignKey,
     Numeric,
     String,
@@ -79,6 +81,8 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     sku: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     barcode: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     hsn_sac: Mapped[Optional[str]] = mapped_column(String(16), nullable=True, index=True)
+    batch_number: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    expiry_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(180), nullable=False, index=True)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     cost_price: Mapped[Decimal] = mapped_column(

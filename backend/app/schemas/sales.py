@@ -1,11 +1,12 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Literal, Optional
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.sales import PaymentMethod, SaleStatus
+from app.schemas.billing import CreditNoteResponse
 
 
 class SaleItemCreate(BaseModel):
@@ -41,6 +42,26 @@ class SaleItemResponse(BaseModel):
 
 class RefundCreate(BaseModel):
     reason: str = Field(..., min_length=2, max_length=500)
+
+
+class SaleReturnItemCreate(BaseModel):
+    sale_item_id: Optional[uuid.UUID] = None
+    product_id: Optional[uuid.UUID] = None
+    quantity: Decimal = Field(
+        ..., gt=Decimal("0.000"), max_digits=12, decimal_places=3
+    )
+
+
+class SaleReturnCreate(BaseModel):
+    reason_category: Literal["customer_returned", "damaged", "expired"]
+    notes: Optional[str] = Field(default=None, max_length=500)
+    items: List[SaleReturnItemCreate] = Field(..., min_length=1)
+
+
+class SaleReturnResponse(BaseModel):
+    sale: "SaleResponse"
+    credit_note: CreditNoteResponse
+    restocked: bool
 
 
 class RefundResponse(BaseModel):

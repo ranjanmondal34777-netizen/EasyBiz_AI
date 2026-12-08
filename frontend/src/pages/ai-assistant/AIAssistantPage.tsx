@@ -28,9 +28,9 @@ import { AgentTraceDrawer } from "./AgentTraceDrawer";
 
 const STARTER_PROMPTS = [
   "Check low-stock items",
+  "What should I discount or clear today?",
   "Show today's sales & profit",
   "Who has unpaid invoices?",
-  "Summarize GST collected this month",
 ];
 
 const WORKFLOW_ACTIONS: {

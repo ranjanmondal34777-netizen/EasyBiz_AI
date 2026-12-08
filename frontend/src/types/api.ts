@@ -94,6 +94,11 @@ export interface Product {
   sku: string;
   barcode: string | null;
   hsn_sac: string | null;
+  batch_number?: string | null;
+  expiry_date?: string | null;
+  days_to_expiry?: number | null;
+  is_expired?: boolean;
+  is_expiring_soon?: boolean;
   name: string;
   description: string | null;
   cost_price: string;
@@ -111,8 +116,10 @@ export interface CreateProductPayload {
   category_id?: string | null;
   unit_id?: string | null;
   sku: string;
-  barcode?: string;
-  hsn_sac?: string;
+  barcode?: string | null;
+  hsn_sac?: string | null;
+  batch_number?: string | null;
+  expiry_date?: string | null;
   name: string;
   description?: string;
   cost_price: string;
@@ -370,12 +377,25 @@ export interface InvoicePayment {
   created_at: string;
 }
 
+export type ReturnReasonCategory = "customer_returned" | "damaged" | "expired";
+export type WriteOffReason = "damaged" | "expired" | "shrinkage";
+
+export interface StockWriteOffResponse {
+  movement: StockMovement;
+  expense_id: string | null;
+  loss_amount: string;
+  new_quantity: string;
+}
+
 export interface CreditNote {
   id: string;
   business_id: string;
-  invoice_id: string;
+  invoice_id: string | null;
+  sale_id?: string | null;
   credit_note_number: string;
   reason: string;
+  return_reason_type?: string | null;
+  restocked?: boolean;
   subtotal: string;
   cgst_total: string;
   sgst_total: string;
@@ -383,6 +403,12 @@ export interface CreditNote {
   total_amount: string;
   created_by: string;
   created_at: string;
+}
+
+export interface SaleReturnResponse {
+  sale: Sale;
+  credit_note: CreditNote;
+  restocked: boolean;
 }
 
 export interface Invoice {

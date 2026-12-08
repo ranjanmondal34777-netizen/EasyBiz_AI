@@ -38,6 +38,7 @@ import type {
   Sale,
 } from "../../types/api";
 import { formatDateTimeIST, formatINR, formatQty } from "../../utils/format";
+import { ProcessReturnModal } from "../../components/common/ProcessReturnModal";
 import { BillReceiptModal } from "./BillReceiptModal";
 
 interface CartLine {
@@ -90,6 +91,9 @@ export function SalesPage() {
     sale: Sale;
     customerPhone: string | null;
   } | null>(null);
+
+  // Itemized Process Return modal
+  const [returnSale, setReturnSale] = useState<Sale | null>(null);
 
   // Detail / Refund modal
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
@@ -756,6 +760,16 @@ export function SalesPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {sale.status === "completed" && (
+                            <button
+                              type="button"
+                              onClick={() => setReturnSale(sale)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[#24123A]/20 bg-[#FFF4E0]/70 px-2.5 py-1 text-xs font-semibold text-[#24123A] hover:bg-[#FFD76A]/60"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Process Return
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -903,6 +917,17 @@ export function SalesPage() {
         store={activeBusiness}
         customerPhone={receiptSale?.customerPhone}
         onClose={() => setReceiptSale(null)}
+      />
+
+      {/* Itemized Return / Credit Note Modal */}
+      <ProcessReturnModal
+        target={returnSale ? { kind: "sale", sale: returnSale } : null}
+        onClose={() => setReturnSale(null)}
+        onSuccess={async (msg) => {
+          setReturnSale(null);
+          setSuccessMsg(msg);
+          await loadData();
+        }}
       />
     </div>
   );

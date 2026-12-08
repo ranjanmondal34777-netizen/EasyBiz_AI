@@ -2,9 +2,13 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Bot,
+  CalendarClock,
+  CheckCircle2,
   FileText,
+  Percent,
   ShoppingCart,
   Sparkles,
+  Trash2,
   TrendingUp,
   Users,
   X,
@@ -125,6 +129,8 @@ export function OverviewPage({
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(
     initialOverview?.pendingApprovalsCount ?? 0
   );
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [busyProductId, setBusyProductId] = useState<string | null>(null);
 
   const refreshPendingApprovals = useCallback(async () => {
     if (!activeBusinessId) {
@@ -233,6 +239,76 @@ export function OverviewPage({
     });
     return lowFirst.slice(0, 5);
   }, [products]);
+
+  const expiringItems = useMemo(() => {
+    return products
+      .filter((p) => p.is_expired || p.is_expiring_soon)
+      .sort(
+        (a, b) => (a.days_to_expiry ?? 999) - (b.days_to_expiry ?? 999)
+      );
+  }, [products]);
+
+  const refreshOverviewProducts = async () => {
+    if (!activeBusinessId) return;
+    const prods = await inventoryApi.listProducts();
+    setProducts(prods);
+    const current = getTabCache(activeBusinessId, "overview");
+    if (current) {
+      setTabCache(activeBusinessId, "overview", { ...current, products: prods });
+    }
+  };
+
+  const handleApplyClearanceDiscount = async (item: Product) => {
+    setBusyProductId(item.id);
+    setError(null);
+    setActionMsg(null);
+    try {
+      const discountedPrice = Math.max(
+        1,
+        Math.round(Number(item.selling_price) * 0.8 * 100) / 100
+      ).toFixed(2);
+      await inventoryApi.updateProduct(item.id, {
+        selling_price: discountedPrice,
+      });
+      await refreshOverviewProducts();
+      setActionMsg(
+        `Applied 20% clearance discount to ${item.name} (new price: ${formatINR(
+          discountedPrice
+        )}).`
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusyProductId(null);
+    }
+  };
+
+  const handleQuickWriteOff = async (item: Product) => {
+    const stockNum = Number(item.current_stock) || 0;
+    if (stockNum <= 0) return;
+    const writeOffQty = Math.min(1, stockNum).toFixed(3);
+    setBusyProductId(item.id);
+    setError(null);
+    setActionMsg(null);
+    try {
+      const res = await inventoryApi.writeOff({
+        product_id: item.id,
+        quantity: writeOffQty,
+        reason: item.is_expired ? "expired" : "damaged",
+        notes: "Quick expiry write-off from Dashboard",
+      });
+      await refreshOverviewProducts();
+      setActionMsg(
+        `Wrote off ${Number(writeOffQty)} ${item.unit_symbol} of ${item.name} (${formatINR(
+          res.loss_amount
+        )} logged to Expenses).`
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusyProductId(null);
+    }
+  };
 
   const openAiWithPrompt = (prompt: string) => {
     setQueuedAiPrompt(prompt);
@@ -358,6 +434,12 @@ export function OverviewPage({
             {error}
           </div>
         )}
+        {actionMsg && (
+          <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {actionMsg}
+          </div>
+        )}
 
         {loading ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -440,70 +522,166 @@ export function OverviewPage({
               </button>
             </div>
 
-            {/* 2-Column Split: Shelves Needing Attention + Multi-Agent AI Store Manager */}
+            {/* 2-Column Split: Shelves Needing Attention + Expiring Soon + Multi-Agent AI Store Manager */}
             <div className="grid gap-6 lg:grid-cols-12">
-              <section className="rounded-3xl border border-[#24123A]/10 bg-white p-6 shadow-sm lg:col-span-7">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-base font-extrabold text-[#24123A]">
-                      Shelves Needing Attention
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Live inventory sorted by low-stock alert status
-                    </p>
+              <div className="space-y-6 lg:col-span-7">
+                <section className="rounded-3xl border border-[#24123A]/10 bg-white p-6 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-base font-extrabold text-[#24123A]">
+                        Shelves Needing Attention
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Live inventory sorted by low-stock alert status
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection("inventory")}
+                      className="text-xs font-bold text-[#24123A] hover:underline"
+                    >
+                      All stock →
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection("inventory")}
-                    className="text-xs font-bold text-[#24123A] hover:underline"
-                  >
-                    All stock →
-                  </button>
-                </div>
 
-                {shelfHighlightItems.length === 0 ? (
-                  <div className="py-10 text-center text-sm text-slate-500">
-                    No products in catalog yet. Add products in Inventory to track stock levels.
-                  </div>
-                ) : (
-                  <div className="mt-4 divide-y divide-slate-100">
-                    {shelfHighlightItems.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-4 py-3.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-[#24123A]">
-                            {item.name}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            SKU: {item.sku} · Reorder at{" "}
-                            {formatQty(item.reorder_level)} {item.unit_symbol}
-                          </p>
+                  {shelfHighlightItems.length === 0 ? (
+                    <div className="py-10 text-center text-sm text-slate-500">
+                      No products in catalog yet. Add products in Inventory to track stock levels.
+                    </div>
+                  ) : (
+                    <div className="mt-4 divide-y divide-slate-100">
+                      {shelfHighlightItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-4 py-3.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-[#24123A]">
+                              {item.name}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              SKU: {item.sku} · Reorder at{" "}
+                              {formatQty(item.reorder_level)} {item.unit_symbol}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-3">
+                            <span
+                              className={`rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${
+                                item.is_low_stock
+                                  ? "bg-[#FF5C8A]/15 text-[#9F1239]"
+                                  : "bg-[#2EC4A6]/15 text-[#147A65]"
+                              }`}
+                            >
+                              {formatQty(item.current_stock)} {item.unit_symbol}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setActiveSection("inventory")}
+                              className="rounded-xl border border-slate-200 px-2.5 py-1 text-xs font-bold text-[#24123A] hover:bg-[#FFF4E0]"
+                            >
+                              Manage
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-3">
-                          <span
-                            className={`rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${
-                              item.is_low_stock
-                                ? "bg-[#FF5C8A]/15 text-[#9F1239]"
-                                : "bg-[#2EC4A6]/15 text-[#147A65]"
-                            }`}
-                          >
-                            {formatQty(item.current_stock)} {item.unit_symbol}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setActiveSection("inventory")}
-                            className="rounded-xl border border-slate-200 px-2.5 py-1 text-xs font-bold text-[#24123A] hover:bg-[#FFF4E0]"
-                          >
-                            Manage
-                          </button>
-                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Expiring Soon (≤ 15 days) Card */}
+                <section className="rounded-3xl border border-amber-200 bg-white p-6 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-900">
+                        <CalendarClock className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <h3 className="text-base font-extrabold text-[#24123A]">
+                          Expiring Soon ({expiringItems.length})
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          Items expired or expiring within 15 days
+                        </p>
                       </div>
-                    ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection("inventory")}
+                      className="text-xs font-bold text-[#24123A] hover:underline"
+                    >
+                      Open Inventory →
+                    </button>
                   </div>
-                )}
-              </section>
+
+                  {expiringItems.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-500">
+                      No products expiring within the next 15 days.
+                    </div>
+                  ) : (
+                    <div className="mt-4 divide-y divide-slate-100">
+                      {expiringItems.slice(0, 4).map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="truncate text-sm font-bold text-[#24123A]">
+                                {item.name}
+                              </p>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                  item.is_expired
+                                    ? "bg-red-50 text-red-700"
+                                    : "bg-amber-100 text-amber-900"
+                                }`}
+                              >
+                                {item.is_expired
+                                  ? `Expired ${Math.abs(
+                                      item.days_to_expiry ?? 0
+                                    )}d ago`
+                                  : `Expires in ${item.days_to_expiry ?? 0}d`}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {item.batch_number
+                                ? `Batch ${item.batch_number} · `
+                                : ""}
+                              Stock: {formatQty(item.current_stock)}{" "}
+                              {item.unit_symbol} · Price:{" "}
+                              {formatINR(item.selling_price)}
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busyProductId === item.id}
+                              onClick={() => handleApplyClearanceDiscount(item)}
+                              className="inline-flex items-center gap-1 rounded-xl bg-[#FFD76A] px-2.5 py-1.5 text-xs font-bold text-[#24123A] transition hover:bg-[#FFC93C] disabled:opacity-50"
+                            >
+                              <Percent className="h-3 w-3" />
+                              Apply Clearance Discount
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                busyProductId === item.id ||
+                                Number(item.current_stock) <= 0
+                              }
+                              onClick={() => handleQuickWriteOff(item)}
+                              className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Write Off
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
 
               <section className="flex flex-col justify-between rounded-3xl bg-[#24123A] p-6 text-white shadow-lg lg:col-span-5">
                 <div>
@@ -521,6 +699,7 @@ export function OverviewPage({
                   <div className="mt-5 space-y-2">
                     {[
                       "What is running low right now?",
+                      "What should I discount or clear today?",
                       "Check low stock and propose a purchase order",
                       "Who has unpaid invoices?",
                     ].map((prompt) => (

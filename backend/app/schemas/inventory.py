@@ -50,6 +50,16 @@ class StockMovementCreate(BaseModel):
         return v
 
 
+class StockWriteOffCreate(BaseModel):
+    product_id: uuid.UUID
+    warehouse_id: Optional[uuid.UUID] = None
+    quantity: Decimal = Field(
+        ..., gt=Decimal("0.000"), max_digits=12, decimal_places=3
+    )
+    reason: Literal["damaged", "expired", "shrinkage"]
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
 class StockMovementResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -64,3 +74,10 @@ class StockMovementResponse(BaseModel):
     notes: Optional[str] = None
     created_by: uuid.UUID
     created_at: datetime
+
+
+class StockWriteOffResponse(BaseModel):
+    movement: StockMovementResponse
+    expense_id: Optional[uuid.UUID] = None
+    loss_amount: Decimal
+    new_quantity: Decimal

@@ -257,6 +257,101 @@ async def test_api_health_and_isolated_demo_store_end_to_end(
     assert Decimal(summary_after_pay["receivables"]["total_outstanding"]) == rec_before + credit_total - partial_amt
     assert summary_after_pay["trial_balance_check"]["is_balanced"] is True
 
+    # 5d. Sales Return (Customer Returned -> restocks inventory + reduces Credit Khata + keeps balanced)
+    prods_before_ret = (
+        await client.get("/api/v1/inventory/products", headers=demo_headers)
+    ).json()
+    tea_before_ret = Decimal(
+        next(p for p in prods_before_ret if p["sku"] == "TEA_250G")["current_stock"]
+    )
+    sugar_before_ret = Decimal(
+        next(p for p in prods_before_ret if p["sku"] == "SUGAR_1KG")["current_stock"]
+    )
+    oil_prod = next(p for p in prods_before_ret if p["sku"] == "OIL_1L")
+    oil_before_wo = Decimal(oil_prod["current_stock"])
+
+    ret_res = await client.post(
+        f"/api/v1/sales/{credit_sale['id']}/return",
+        headers=demo_headers,
+        json={
+            "reason_category": "customer_returned",
+            "notes": "Customer returned 1 pack",
+            "items": [
+                {
+                    "sale_item_id": credit_sale["items"][0]["id"],
+                    "product_id": tea_prod["id"],
+                    "quantity": "1.000",
+                }
+            ],
+        },
+    )
+    assert ret_res.status_code == 201, ret_res.text
+    ret_body = ret_res.json()
+    assert ret_body["restocked"] is True
+    assert Decimal(ret_body["credit_note"]["total_amount"]) > Decimal("0")
+    assert Decimal(ret_body["credit_note"]["cgst_total"]) > Decimal("0")
+
+    # Verify Damaged return on SUGAR_1KG does NOT restock sellable stock
+    dmg_ret_res = await client.post(
+        f"/api/v1/sales/{upi_sale['id']}/return",
+        headers=demo_headers,
+        json={
+            "reason_category": "damaged",
+            "notes": "Torn bag",
+            "items": [
+                {
+                    "sale_item_id": upi_sale["items"][0]["id"],
+                    "product_id": sugar_prod["id"],
+                    "quantity": "1.000",
+                }
+            ],
+        },
+    )
+    assert dmg_ret_res.status_code == 201, dmg_ret_res.text
+    assert dmg_ret_res.json()["restocked"] is False
+
+    # 5e. Quick Damaged Stock Write-Off on OIL_1L -> deducts stock & logs Expense
+    wo_res = await client.post(
+        "/api/v1/inventory/write-off",
+        headers=demo_headers,
+        json={
+            "product_id": oil_prod["id"],
+            "quantity": "1.000",
+            "reason": "damaged",
+            "notes": "Leaked 1 L pouch on shelf",
+        },
+    )
+    assert wo_res.status_code == 201, wo_res.text
+    wo_body = wo_res.json()
+    assert Decimal(wo_body["loss_amount"]) > Decimal("0")
+    assert wo_body["expense_id"] is not None
+
+    prods_after = (
+        await client.get("/api/v1/inventory/products", headers=demo_headers)
+    ).json()
+    assert (
+        Decimal(next(p for p in prods_after if p["sku"] == "TEA_250G")["current_stock"])
+        == tea_before_ret + Decimal("1.000")
+    )
+    assert (
+        Decimal(next(p for p in prods_after if p["sku"] == "SUGAR_1KG")["current_stock"])
+        == sugar_before_ret
+    )
+    assert (
+        Decimal(next(p for p in prods_after if p["sku"] == "OIL_1L")["current_stock"])
+        == oil_before_wo - Decimal("1.000")
+    )
+
+    expenses_after = (
+        await client.get("/api/v1/expenses", headers=demo_headers)
+    ).json()
+    assert any("Inventory Loss (Damaged)" in e["vendor_name"] for e in expenses_after)
+
+    summary_final = (
+        await client.get("/api/v1/finance/reports/summary", headers=demo_headers)
+    ).json()
+    assert summary_final["trial_balance_check"]["is_balanced"] is True
+
     # 6. AI chat returns structured non-empty reply & normalized message/summary keys
     ai_res = await client.post(
         "/api/v1/ai/chat",
@@ -280,6 +375,41 @@ async def test_api_health_and_isolated_demo_store_end_to_end(
     assert wf_body["message"] == wf_body["reply"]
     assert len(wf_body["approvals_created"]) >= 1
     assert "approvals" in wf_body["reply"].lower()
+
+    # 6b. Batch & Expiry tracking + Expiring Soon filter + AI clearance awareness
+    all_prods = (
+        await client.get("/api/v1/inventory/products", headers=demo_headers)
+    ).json()
+    oil_seeded = next(p for p in all_prods if p["sku"] == "OIL_1L")
+    atta_seeded = next(p for p in all_prods if p["sku"] == "ATTA_5KG")
+    tea_seeded = next(p for p in all_prods if p["sku"] == "TEA_250G")
+    assert oil_seeded["batch_number"] == "OIL-B2612"
+    assert oil_seeded["expiry_date"] is not None
+    assert oil_seeded["is_expiring_soon"] is True
+    assert 0 <= oil_seeded["days_to_expiry"] <= 15
+    assert atta_seeded["batch_number"] == "ATT-W9201"
+    assert atta_seeded["is_expiring_soon"] is True
+    assert tea_seeded["batch_number"] == "TEA-K104"
+    assert tea_seeded["is_expiring_soon"] is False
+
+    exp_res = await client.get(
+        "/api/v1/inventory/products?expiring_soon=true", headers=demo_headers
+    )
+    assert exp_res.status_code == 200, exp_res.text
+    exp_skus = {p["sku"] for p in exp_res.json()}
+    assert "OIL_1L" in exp_skus
+    assert "ATTA_5KG" in exp_skus
+    assert "TEA_250G" not in exp_skus
+
+    clearance_ai = await client.post(
+        "/api/v1/ai/chat",
+        headers=demo_headers,
+        json={"message": "What should I discount or clear today?"},
+    )
+    assert clearance_ai.status_code == 200, clearance_ai.text
+    clearance_body = clearance_ai.json()
+    assert "inventory_agent" in clearance_body["agents_used"]
+    assert "OIL_1L" in clearance_body["reply"] or "Mustard Oil" in clearance_body["reply"]
 
     # 7. Strict cross-tenant isolation in both directions (403 Forbidden)
     assert (

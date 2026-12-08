@@ -19,7 +19,7 @@ from app.models.finance import (
     JournalLine,
 )
 from app.models.parties import CustomerPayment
-from app.models.sales import Refund, Sale
+from app.models.sales import PaymentMethod, Refund, Sale
 from app.services.tax_service import q2
 
 
@@ -325,6 +325,73 @@ class LedgerService:
             tenant,
             entry_date=datetime.now(timezone.utc).date(),
             memo=f"Credit Note {credit_note.credit_note_number} for {invoice.invoice_number}",
+            lines=lines,
+            reference_type="credit_note",
+            reference_id=str(credit_note.id),
+        )
+
+    async def post_sale_credit_note(
+        self, tenant: TenantContext, credit_note: CreditNote, sale: Sale
+    ) -> JournalEntry:
+        accounts = await self.get_system_accounts_by_code(tenant)
+        sales_rev = await self._require_account(accounts, "4001")
+        out_cgst = await self._require_account(accounts, "2101")
+        out_sgst = await self._require_account(accounts, "2102")
+        out_igst = await self._require_account(accounts, "2103")
+
+        if sale.payment_method == PaymentMethod.CREDIT:
+            offset_code = "1100"
+            offset_desc = f"AR Khata reduction for {sale.sale_number}"
+        elif sale.payment_method == PaymentMethod.CASH:
+            offset_code = "1001"
+            offset_desc = f"Cash refund on {sale.sale_number}"
+        else:
+            offset_code = "1002"
+            offset_desc = f"Bank/UPI refund on {sale.sale_number}"
+
+        offset_account = await self._require_account(accounts, offset_code)
+
+        lines = [
+            LedgerPostingLine(
+                account_id=sales_rev.id,
+                debit_amount=credit_note.subtotal,
+                description=f"Sales return reversal {credit_note.credit_note_number}",
+            ),
+            LedgerPostingLine(
+                account_id=offset_account.id,
+                credit_amount=credit_note.total_amount,
+                description=offset_desc,
+            ),
+        ]
+        if credit_note.cgst_total > Decimal("0.00"):
+            lines.append(
+                LedgerPostingLine(
+                    account_id=out_cgst.id,
+                    debit_amount=credit_note.cgst_total,
+                    description=f"CGST reversal {credit_note.credit_note_number}",
+                )
+            )
+        if credit_note.sgst_total > Decimal("0.00"):
+            lines.append(
+                LedgerPostingLine(
+                    account_id=out_sgst.id,
+                    debit_amount=credit_note.sgst_total,
+                    description=f"SGST reversal {credit_note.credit_note_number}",
+                )
+            )
+        if credit_note.igst_total > Decimal("0.00"):
+            lines.append(
+                LedgerPostingLine(
+                    account_id=out_igst.id,
+                    debit_amount=credit_note.igst_total,
+                    description=f"IGST reversal {credit_note.credit_note_number}",
+                )
+            )
+
+        return await self.post_entry(
+            tenant,
+            entry_date=datetime.now(timezone.utc).date(),
+            memo=f"Credit Note {credit_note.credit_note_number} for POS {sale.sale_number}",
             lines=lines,
             reference_type="credit_note",
             reference_id=str(credit_note.id),

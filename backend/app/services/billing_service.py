@@ -15,10 +15,12 @@ from app.models.billing import (
     Payment,
     PricingMode,
 )
+from app.models.inventory import MovementType
 from app.repositories.audit_repo import AuditRepository
 from app.repositories.billing_repo import BillingRepository
 from app.repositories.business_repo import BusinessRepository
 from app.repositories.catalog_repo import CatalogRepository
+from app.repositories.inventory_repo import InventoryRepository
 from app.repositories.parties_repo import PartiesRepository
 from app.repositories.sales_repo import SalesRepository
 from app.schemas.billing import (
@@ -48,6 +50,7 @@ class BillingService:
         self.businesses = BusinessRepository(db)
         self.sales = SalesRepository(db)
         self.catalog = CatalogRepository(db)
+        self.inventory = InventoryRepository(db)
         self.parties = PartiesRepository(db)
         self.ledger = LedgerService(db)
         self.audit = AuditRepository(db)
@@ -427,21 +430,89 @@ class BillingService:
         if max_creditable <= Decimal("0.00"):
             raise ConflictError("Invoice has already been fully credited")
 
-        target_total = (
-            q2(payload.amount) if payload.amount is not None else max_creditable
-        )
-        if target_total > max_creditable:
-            raise AppException(
-                message=f"Credit note amount ({target_total}) exceeds remaining creditable amount ({max_creditable})",
-                status_code=422,
-                code="invalid_credit_note",
-            )
+        restock_items: List[tuple[uuid.UUID, Decimal]] = []
+        if payload.items:
+            subtotal = Decimal("0.00")
+            cgst = Decimal("0.00")
+            sgst = Decimal("0.00")
+            igst = Decimal("0.00")
+            target_total = Decimal("0.00")
 
-        ratio = target_total / invoice.grand_total
-        cgst = q2(invoice.cgst_total * ratio)
-        sgst = q2(invoice.sgst_total * ratio)
-        igst = q2(invoice.igst_total * ratio)
-        subtotal = q2(target_total - cgst - sgst - igst)
+            items_by_id = {it.id: it for it in invoice.items}
+            items_by_prod = {
+                it.product_id: it for it in invoice.items if it.product_id is not None
+            }
+            for req in payload.items:
+                inv_item = (
+                    items_by_id.get(req.invoice_item_id)
+                    if req.invoice_item_id
+                    else (items_by_prod.get(req.product_id) if req.product_id else None)
+                )
+                if inv_item is None:
+                    raise NotFoundError("Returned item not found on invoice")
+                if req.quantity > inv_item.quantity:
+                    raise AppException(
+                        message=f"Return quantity ({req.quantity}) exceeds billed quantity ({inv_item.quantity}) for '{inv_item.description}'",
+                        status_code=422,
+                        code="invalid_return_quantity",
+                    )
+                item_ratio = req.quantity / inv_item.quantity
+                line_taxable = q2(inv_item.taxable_amount * item_ratio)
+                line_cgst = q2(inv_item.cgst_amount * item_ratio)
+                line_sgst = q2(inv_item.sgst_amount * item_ratio)
+                line_igst = q2(inv_item.igst_amount * item_ratio)
+                line_tot = q2(line_taxable + line_cgst + line_sgst + line_igst)
+
+                subtotal += line_taxable
+                cgst += line_cgst
+                sgst += line_sgst
+                igst += line_igst
+                target_total += line_tot
+                if inv_item.product_id is not None:
+                    restock_items.append((inv_item.product_id, req.quantity))
+
+            subtotal = q2(subtotal)
+            cgst = q2(cgst)
+            sgst = q2(sgst)
+            igst = q2(igst)
+            target_total = q2(target_total)
+            if target_total <= Decimal("0.00"):
+                raise AppException(
+                    message="Return total must be greater than ₹0.00",
+                    status_code=422,
+                    code="invalid_credit_note",
+                )
+            if target_total > max_creditable:
+                raise AppException(
+                    message=f"Credit note amount ({target_total}) exceeds remaining creditable amount ({max_creditable})",
+                    status_code=422,
+                    code="invalid_credit_note",
+                )
+        else:
+            target_total = (
+                q2(payload.amount) if payload.amount is not None else max_creditable
+            )
+            if target_total > max_creditable:
+                raise AppException(
+                    message=f"Credit note amount ({target_total}) exceeds remaining creditable amount ({max_creditable})",
+                    status_code=422,
+                    code="invalid_credit_note",
+                )
+
+            ratio = target_total / invoice.grand_total
+            cgst = q2(invoice.cgst_total * ratio)
+            sgst = q2(invoice.sgst_total * ratio)
+            igst = q2(invoice.igst_total * ratio)
+            subtotal = q2(target_total - cgst - sgst - igst)
+
+        should_restock = (
+            payload.return_reason_type == "customer_returned" and len(restock_items) > 0
+        )
+        reason_text = (payload.reason or "").strip() or (
+            f"Sales Return ({payload.return_reason_type.replace('_', ' ').title()})"
+            if payload.return_reason_type
+            else "Credit Note"
+        )
 
         cn_number = await self.billing.next_credit_note_number(
             tenant, datetime.now(timezone.utc).year
@@ -450,7 +521,9 @@ class BillingService:
             business_id=tenant.business_id,
             invoice_id=invoice.id,
             credit_note_number=cn_number,
-            reason=payload.reason.strip(),
+            reason=reason_text,
+            return_reason_type=payload.return_reason_type,
+            restocked=should_restock,
             subtotal=subtotal,
             cgst_total=cgst,
             sgst_total=sgst,
@@ -460,6 +533,25 @@ class BillingService:
         )
         self.db.add(cn)
         await self.db.flush()
+
+        if should_restock:
+            warehouse = await self.inventory.get_default_warehouse(tenant)
+            if warehouse is not None:
+                for prod_id, qty in restock_items:
+                    bal = await self.inventory.get_or_create_balance_for_update(
+                        tenant, product_id=prod_id, warehouse_id=warehouse.id
+                    )
+                    bal.quantity = bal.quantity + qty
+                    await self.inventory.record_movement(
+                        tenant,
+                        product_id=prod_id,
+                        warehouse_id=warehouse.id,
+                        movement_type=MovementType.RETURN_IN,
+                        quantity_delta=qty,
+                        reference_type="credit_note",
+                        reference_id=str(cn.id),
+                        notes=f"Return ({cn.credit_note_number}) on {invoice.invoice_number}",
+                    )
 
         new_balance = q2(invoice.balance_due - target_total)
         invoice.balance_due = max(Decimal("0.00"), new_balance)

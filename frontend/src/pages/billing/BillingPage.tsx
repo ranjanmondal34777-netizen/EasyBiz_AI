@@ -5,10 +5,13 @@ import {
   FileText,
   Plus,
   Receipt,
+  RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+
+import { ProcessReturnModal } from "../../components/common/ProcessReturnModal";
 
 import {
   billingApi,
@@ -107,6 +110,9 @@ export function BillingPage() {
   const [cnAmount, setCnAmount] = useState("");
   const [cnReason, setCnReason] = useState("");
   const [issuingCn, setIssuingCn] = useState(false);
+
+  // Itemized Process Return modal
+  const [returnInvoice, setReturnInvoice] = useState<Invoice | null>(null);
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
@@ -432,18 +438,28 @@ export function BillingPage() {
                           </button>
                         )}
                         {inv.status !== "draft" && inv.status !== "cancelled" && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCnInvoice(inv);
-                              setCnAmount("");
-                              setCnReason("");
-                            }}
-                            className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            <Receipt className="h-3 w-3" />
-                            Credit Note
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setReturnInvoice(inv)}
+                              className="inline-flex items-center gap-1 rounded border border-[#24123A]/20 bg-[#FFF4E0]/70 px-2 py-1 text-xs font-semibold text-[#24123A] hover:bg-[#FFD76A]/60"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Process Return
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCnInvoice(inv);
+                                setCnAmount("");
+                                setCnReason("");
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              <Receipt className="h-3 w-3" />
+                              Credit Note
+                            </button>
+                          </>
                         )}
                         <button
                           type="button"
@@ -924,6 +940,17 @@ export function BillingPage() {
           </div>
         </div>
       )}
+      <ProcessReturnModal
+        target={
+          returnInvoice ? { kind: "invoice", invoice: returnInvoice } : null
+        }
+        onClose={() => setReturnInvoice(null)}
+        onSuccess={async (msg) => {
+          setReturnInvoice(null);
+          setSuccessMsg(msg);
+          await loadData();
+        }}
+      />
     </div>
   );
 }

@@ -37,16 +37,20 @@ import type {
   NotificationEvent,
   Product,
   PurchaseOrder,
+  ReturnReasonCategory,
   Sale,
+  SaleReturnResponse,
   StockBalance,
   StockMovement,
   StockMovementCreatePayload,
+  StockWriteOffResponse,
   Supplier,
   SupplierProduct,
   TokenPair,
   Unit,
   UpdateBusinessPayload,
   Warehouse,
+  WriteOffReason,
 } from "../types/api";
 
 const API_BASE_URL =
@@ -256,9 +260,10 @@ export const inventoryApi = {
   listProducts: async (params?: {
     search?: string;
     low_stock?: boolean;
+    expiring_soon?: boolean;
   }): Promise<Product[]> => {
     const res = await apiClient.get<Product[]>("/inventory/products", { params });
-    if (!params?.search && !params?.low_stock) {
+    if (!params?.search && !params?.low_stock && !params?.expiring_soon) {
       const businessId = useAuthStore.getState().activeBusinessId;
       if (businessId) writeCatalogCache(businessId, res.data);
     }
@@ -266,7 +271,9 @@ export const inventoryApi = {
   },
   createProduct: async (payload: CreateProductPayload): Promise<Product> => {
     const res = await apiClient.post<Product>("/inventory/products", payload);
-    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
+    const bizId = useAuthStore.getState().activeBusinessId;
+    invalidateCatalogCache(bizId);
+    useDashboardCacheStore.getState().clearBusinessCache(bizId);
     return res.data;
   },
   updateProduct: async (
@@ -277,7 +284,9 @@ export const inventoryApi = {
       `/inventory/products/${productId}`,
       payload
     );
-    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
+    const bizId = useAuthStore.getState().activeBusinessId;
+    invalidateCatalogCache(bizId);
+    useDashboardCacheStore.getState().clearBusinessCache(bizId);
     return res.data;
   },
   listWarehouses: async (): Promise<Warehouse[]> => {
@@ -300,7 +309,25 @@ export const inventoryApi = {
       "/inventory/movements",
       payload
     );
-    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
+    const bizId = useAuthStore.getState().activeBusinessId;
+    invalidateCatalogCache(bizId);
+    useDashboardCacheStore.getState().clearBusinessCache(bizId);
+    return res.data;
+  },
+  writeOff: async (payload: {
+    product_id: string;
+    warehouse_id?: string | null;
+    quantity: string;
+    reason: WriteOffReason;
+    notes?: string;
+  }): Promise<StockWriteOffResponse> => {
+    const res = await apiClient.post<StockWriteOffResponse>(
+      "/inventory/write-off",
+      payload
+    );
+    const bizId = useAuthStore.getState().activeBusinessId;
+    invalidateCatalogCache(bizId);
+    useDashboardCacheStore.getState().clearBusinessCache(bizId);
     return res.data;
   },
 };
@@ -411,6 +438,27 @@ export const salesApi = {
     useDashboardCacheStore.getState().clearBusinessCache(bizId);
     return res.data;
   },
+  processReturn: async (
+    saleId: string,
+    payload: {
+      reason_category: ReturnReasonCategory;
+      notes?: string;
+      items: {
+        sale_item_id?: string;
+        product_id?: string;
+        quantity: string;
+      }[];
+    }
+  ): Promise<SaleReturnResponse> => {
+    const res = await apiClient.post<SaleReturnResponse>(
+      `/sales/${saleId}/return`,
+      payload
+    );
+    const bizId = useAuthStore.getState().activeBusinessId;
+    invalidateCatalogCache(bizId);
+    useDashboardCacheStore.getState().clearBusinessCache(bizId);
+    return res.data;
+  },
 };
 
 export const billingApi = {
@@ -463,12 +511,24 @@ export const billingApi = {
   },
   issueCreditNote: async (
     invoiceId: string,
-    payload: { reason: string; amount?: string }
+    payload: {
+      reason?: string;
+      return_reason_type?: ReturnReasonCategory;
+      amount?: string;
+      items?: {
+        invoice_item_id?: string;
+        product_id?: string;
+        quantity: string;
+      }[];
+    }
   ): Promise<CreditNote> => {
     const res = await apiClient.post<CreditNote>(
       `/invoices/${invoiceId}/credit-notes`,
       payload
     );
+    const bizId = useAuthStore.getState().activeBusinessId;
+    invalidateCatalogCache(bizId);
+    useDashboardCacheStore.getState().clearBusinessCache(bizId);
     return res.data;
   },
 };

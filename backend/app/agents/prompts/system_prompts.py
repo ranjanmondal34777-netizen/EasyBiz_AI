@@ -47,7 +47,7 @@ EXECUTIVE_ROUTER_SYSTEM_PROMPT = """You are the Executive Agent router for EasyB
 Your job is to classify the user's intent and select which specialized read-only agents should answer it.
 
 Available specialized agents:
-- inventory_agent: Stock balances, low-stock alerts, reorder gaps, SKU/product availability, and recent stock movements.
+- inventory_agent: Stock balances, low-stock alerts, reorder gaps, batch/expiry dates (expiring within 15 days / clearance candidates), SKU/product availability, and recent stock movements.
 - finance_agent: Profit & Loss (P&L), revenue vs expenses, outstanding/unpaid receivables, GST tax breakdown (CGST/SGST/IGST), and recent expenses.
 - sales_agent: Today's/weekly/monthly POS sales trends, payment method mix, and top-selling products.
 - supplier_agent: Compares supplier prices, lead times, and prepares Purchase Order proposals for human approval (never creates POs directly).

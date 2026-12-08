@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 import uuid
@@ -42,6 +42,8 @@ class ProductCreate(BaseModel):
     sku: str = Field(..., min_length=1, max_length=64)
     barcode: Optional[str] = Field(default=None, max_length=64)
     hsn_sac: Optional[str] = Field(default=None, max_length=16)
+    batch_number: Optional[str] = Field(default=None, max_length=64)
+    expiry_date: Optional[date] = None
     name: str = Field(..., min_length=1, max_length=180)
     description: Optional[str] = Field(default=None, max_length=1000)
     cost_price: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"), max_digits=12, decimal_places=2)
@@ -58,6 +60,8 @@ class ProductUpdate(BaseModel):
     sku: Optional[str] = Field(default=None, min_length=1, max_length=64)
     barcode: Optional[str] = Field(default=None, max_length=64)
     hsn_sac: Optional[str] = Field(default=None, max_length=16)
+    batch_number: Optional[str] = Field(default=None, max_length=64)
+    expiry_date: Optional[date] = None
     name: Optional[str] = Field(default=None, min_length=1, max_length=180)
     description: Optional[str] = Field(default=None, max_length=1000)
     cost_price: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"), max_digits=12, decimal_places=2)
@@ -77,6 +81,11 @@ class ProductResponse(BaseModel):
     sku: str
     barcode: Optional[str] = None
     hsn_sac: Optional[str] = None
+    batch_number: Optional[str] = None
+    expiry_date: Optional[date] = None
+    days_to_expiry: Optional[int] = None
+    is_expired: bool = False
+    is_expiring_soon: bool = False
     name: str
     description: Optional[str] = None
     cost_price: Decimal

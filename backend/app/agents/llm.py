@@ -129,6 +129,13 @@ def heuristic_route_agents(
             "warehouse",
             "movement",
             "shortage",
+            "expir",
+            "discount",
+            "clearance",
+            "clear",
+            "batch",
+            "spoil",
+            "shelf",
         )
     ):
         selected.append("inventory_agent")

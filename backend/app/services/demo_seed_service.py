@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import uuid
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -78,6 +79,7 @@ async def ensure_demo_store(
             existing_biz.upi_id = DEMO_UPI_ID
             await db.commit()
         await _backfill_demo_approval_payloads(db, existing_biz.id)
+        await _backfill_demo_expiry_batches(db, existing_biz.id)
 
     return AuthResponse(
         user=UserResponse.model_validate(user),
@@ -167,6 +169,37 @@ async def _backfill_demo_approval_payloads(
         await db.commit()
 
 
+async def _backfill_demo_expiry_batches(
+    db: AsyncSession, business_id: uuid.UUID
+) -> None:
+    """Ensure existing demo store products carry sample batch numbers & expiry dates."""
+    today_ist = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    defaults = {
+        "OIL_1L": ("OIL-B2612", today_ist + timedelta(days=7)),
+        "ATTA_5KG": ("ATT-W9201", today_ist + timedelta(days=12)),
+        "TEA_250G": ("TEA-K104", today_ist + timedelta(days=95)),
+    }
+    rows = (
+        await db.execute(
+            select(Product).where(
+                Product.business_id == business_id,
+                Product.sku.in_(list(defaults.keys())),
+            )
+        )
+    ).scalars().all()
+    changed = False
+    for prod in rows:
+        batch, exp = defaults[prod.sku]
+        if not prod.batch_number:
+            prod.batch_number = batch
+            changed = True
+        if prod.expiry_date is None:
+            prod.expiry_date = exp
+            changed = True
+    if changed:
+        await db.commit()
+
+
 async def _populate_demo_business(
     db: AsyncSession,
     *,
@@ -220,6 +253,8 @@ async def _populate_demo_business(
         tenant, CategoryCreate(name="Personal Care", description="Soaps & hygiene")
     )
 
+    today_ist = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+
     p_atta = await catalog.create_product(
         tenant,
         ProductCreate(
@@ -227,6 +262,8 @@ async def _populate_demo_business(
             unit_id=kg_id,
             sku="ATTA_5KG",
             barcode="8901725121112",
+            batch_number="ATT-W9201",
+            expiry_date=today_ist + timedelta(days=12),
             name="Aashirvaad Atta - 5 kg",
             cost_price=Decimal("218.00"),
             selling_price=Decimal("260.00"),
@@ -257,6 +294,8 @@ async def _populate_demo_business(
             unit_id=litre_id,
             sku="OIL_1L",
             barcode="8901725123338",
+            batch_number="OIL-B2612",
+            expiry_date=today_ist + timedelta(days=7),
             name="Fortune Sunflower Oil - 1 L",
             cost_price=Decimal("124.00"),
             selling_price=Decimal("145.00"),
@@ -272,6 +311,8 @@ async def _populate_demo_business(
             unit_id=pack_id,
             sku="TEA_250G",
             barcode="8901725124441",
+            batch_number="TEA-K104",
+            expiry_date=today_ist + timedelta(days=95),
             name="Tata Tea Gold - 250 g",
             cost_price=Decimal("108.00"),
             selling_price=Decimal("130.00"),

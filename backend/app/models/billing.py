@@ -5,6 +5,7 @@ from typing import Optional
 import uuid
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     Enum as SAEnum,
@@ -252,14 +253,24 @@ class CreditNote(UUIDPrimaryKeyMixin, Base):
         nullable=False,
         index=True,
     )
-    invoice_id: Mapped[uuid.UUID] = mapped_column(
+    invoice_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("invoices.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
+        index=True,
+    )
+    sale_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("sales.id", ondelete="CASCADE"),
+        nullable=True,
         index=True,
     )
     credit_note_number: Mapped[str] = mapped_column(String(40), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
+    return_reason_type: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    restocked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     cgst_total: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False, default=Decimal("0.00")

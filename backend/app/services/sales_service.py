@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, List, Optional
 import uuid
@@ -8,20 +9,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException, ConflictError, NotFoundError
 from app.core.tenant_context import TenantContext
+from app.models.billing import CreditNote
 from app.models.inventory import MovementType
 from app.models.parties import Customer
 from app.models.sales import PaymentMethod, Refund, Sale, SaleItem, SaleStatus
 from app.repositories.audit_repo import AuditRepository
+from app.repositories.billing_repo import BillingRepository
 from app.repositories.catalog_repo import CatalogRepository
 from app.repositories.inventory_repo import InventoryRepository
 from app.repositories.parties_repo import PartiesRepository
 from app.repositories.sales_repo import SalesRepository
+from app.schemas.billing import CreditNoteResponse
 from app.schemas.sales import (
     RefundCreate,
     RefundResponse,
     SaleCreate,
     SaleItemResponse,
     SaleResponse,
+    SaleReturnCreate,
+    SaleReturnResponse,
 )
 from app.services.ledger_service import LedgerService
 
@@ -243,6 +249,190 @@ class SalesService:
         assert loaded is not None
         return self._to_sale_response(loaded)
 
+    async def process_return(
+        self,
+        tenant: TenantContext,
+        sale_id: uuid.UUID,
+        payload: SaleReturnCreate,
+        *,
+        request_id: Optional[str] = None,
+        ip_address: Optional[str] = None,
+    ) -> SaleReturnResponse:
+        sale = await self.sales.get_sale(tenant, sale_id, for_update=True)
+        if sale is None:
+            raise NotFoundError("Sale not found")
+        if sale.status == SaleStatus.REFUNDED:
+            raise ConflictError("Sale has already been fully refunded")
+
+        already_refunded = _q2(
+            sum((r.refund_amount for r in sale.refunds), Decimal("0.00"))
+        )
+        max_returnable = _q2(sale.total_amount - already_refunded)
+        if max_returnable <= Decimal("0.00"):
+            raise ConflictError("No returnable balance remaining on this sale")
+
+        items_by_id = {si.id: si for si in sale.items}
+        items_by_prod = {si.product_id: si for si in sale.items}
+
+        subtotal = Decimal("0.00")
+        tax_total = Decimal("0.00")
+        total_returned = Decimal("0.00")
+        restock_items: Dict[uuid.UUID, Decimal] = defaultdict(lambda: Decimal("0.000"))
+
+        for req in payload.items:
+            si = (
+                items_by_id.get(req.sale_item_id)
+                if req.sale_item_id
+                else (items_by_prod.get(req.product_id) if req.product_id else None)
+            )
+            if si is None:
+                raise NotFoundError("Returned item not found in this sale")
+            if req.quantity > si.quantity:
+                raise AppException(
+                    message=f"Return quantity ({req.quantity}) exceeds sold quantity ({si.quantity}) for '{si.product.name}'",
+                    status_code=422,
+                    code="invalid_return_quantity",
+                )
+            ratio = req.quantity / si.quantity
+            gross_part = _q2(req.quantity * si.unit_price)
+            disc_part = _q2(si.discount_amount * ratio)
+            line_taxable = _q2(gross_part - disc_part)
+            line_tax = _q2(line_taxable * si.tax_rate / Decimal("100"))
+            line_tot = _q2(line_taxable + line_tax)
+
+            subtotal += line_taxable
+            tax_total += line_tax
+            total_returned += line_tot
+            restock_items[si.product_id] += req.quantity
+
+        subtotal = _q2(subtotal)
+        tax_total = _q2(tax_total)
+        total_returned = _q2(total_returned)
+        if total_returned <= Decimal("0.00"):
+            raise AppException(
+                message="Return amount must be greater than ₹0.00",
+                status_code=422,
+                code="invalid_return_amount",
+            )
+        if total_returned > max_returnable:
+            total_returned = max_returnable
+            subtotal = _q2(total_returned - tax_total)
+
+        cgst = _q2(tax_total / Decimal("2"))
+        sgst = _q2(tax_total - cgst)
+
+        should_restock = payload.reason_category == "customer_returned"
+        reason_label = payload.reason_category.replace("_", " ").title()
+        reason_text = (
+            f"{reason_label}: {payload.notes.strip()}"
+            if payload.notes and payload.notes.strip()
+            else reason_label
+        )
+
+        if should_restock:
+            for pid in sorted(restock_items.keys()):
+                qty = restock_items[pid]
+                bal = await self.inventory.get_or_create_balance_for_update(
+                    tenant, product_id=pid, warehouse_id=sale.warehouse_id
+                )
+                bal.quantity = bal.quantity + qty
+                await self.inventory.record_movement(
+                    tenant,
+                    product_id=pid,
+                    warehouse_id=sale.warehouse_id,
+                    movement_type=MovementType.RETURN_IN,
+                    quantity_delta=qty,
+                    reference_type="sale_return",
+                    reference_id=str(sale.id),
+                    notes=f"Return ({reason_label}) for {sale.sale_number}",
+                )
+
+        cn_number = await BillingRepository(self.db).next_credit_note_number(
+            tenant, datetime.now(timezone.utc).year
+        )
+        cn = CreditNote(
+            business_id=tenant.business_id,
+            invoice_id=None,
+            sale_id=sale.id,
+            credit_note_number=cn_number,
+            reason=reason_text,
+            return_reason_type=payload.reason_category,
+            restocked=should_restock,
+            subtotal=subtotal,
+            cgst_total=cgst,
+            sgst_total=sgst,
+            igst_total=Decimal("0.00"),
+            total_amount=total_returned,
+            created_by=tenant.user_id,
+        )
+        self.db.add(cn)
+
+        refund = Refund(
+            business_id=tenant.business_id,
+            sale_id=sale.id,
+            reason=reason_text,
+            refund_amount=total_returned,
+            created_by=tenant.user_id,
+        )
+        self.db.add(refund)
+        await self.db.flush()
+
+        if _q2(already_refunded + total_returned) >= sale.total_amount:
+            sale.status = SaleStatus.REFUNDED
+
+        if (
+            sale.payment_method == PaymentMethod.CREDIT
+            and sale.customer_id is not None
+        ):
+            cust_stmt = (
+                select(Customer)
+                .where(
+                    Customer.id == sale.customer_id,
+                    Customer.business_id == tenant.business_id,
+                )
+                .with_for_update()
+            )
+            credit_cust = (await self.db.execute(cust_stmt)).scalar_one_or_none()
+            if credit_cust is not None:
+                credit_cust.outstanding_balance = max(
+                    Decimal("0.00"),
+                    _q2(
+                        (credit_cust.outstanding_balance or Decimal("0.00"))
+                        - total_returned
+                    ),
+                )
+
+        je = await self.ledger.post_sale_credit_note(tenant, cn, sale)
+
+        await self.audit.append(
+            action="sale.returned",
+            entity_type="credit_note",
+            entity_id=str(cn.id),
+            business_id=tenant.business_id,
+            user_id=tenant.user_id,
+            details={
+                "sale_id": str(sale.id),
+                "sale_number": sale.sale_number,
+                "credit_note_number": cn.credit_note_number,
+                "reason_category": payload.reason_category,
+                "restocked": should_restock,
+                "total_amount": str(cn.total_amount),
+                "journal_entry_id": str(je.id),
+            },
+            request_id=request_id,
+            ip_address=ip_address,
+        )
+
+        await self.db.commit()
+        await self.db.refresh(cn)
+        loaded = await self.sales.get_sale(tenant, sale.id)
+        assert loaded is not None
+        return SaleReturnResponse(
+            sale=self._to_sale_response(loaded),
+            credit_note=CreditNoteResponse.model_validate(cn),
+            restocked=should_restock,
+        )
+
     async def list_sales(
         self, tenant: TenantContext, *, limit: int = 50
     ) -> List[SaleResponse]:
@@ -351,6 +541,190 @@ class SalesService:
         loaded = await self.sales.get_sale(tenant, sale.id)
         assert loaded is not None
         return self._to_sale_response(loaded)
+
+    async def process_return(
+        self,
+        tenant: TenantContext,
+        sale_id: uuid.UUID,
+        payload: SaleReturnCreate,
+        *,
+        request_id: Optional[str] = None,
+        ip_address: Optional[str] = None,
+    ) -> SaleReturnResponse:
+        sale = await self.sales.get_sale(tenant, sale_id, for_update=True)
+        if sale is None:
+            raise NotFoundError("Sale not found")
+        if sale.status == SaleStatus.REFUNDED:
+            raise ConflictError("Sale has already been fully refunded")
+
+        already_refunded = _q2(
+            sum((r.refund_amount for r in sale.refunds), Decimal("0.00"))
+        )
+        max_returnable = _q2(sale.total_amount - already_refunded)
+        if max_returnable <= Decimal("0.00"):
+            raise ConflictError("No returnable balance remaining on this sale")
+
+        items_by_id = {si.id: si for si in sale.items}
+        items_by_prod = {si.product_id: si for si in sale.items}
+
+        subtotal = Decimal("0.00")
+        tax_total = Decimal("0.00")
+        total_returned = Decimal("0.00")
+        restock_items: Dict[uuid.UUID, Decimal] = defaultdict(lambda: Decimal("0.000"))
+
+        for req in payload.items:
+            si = (
+                items_by_id.get(req.sale_item_id)
+                if req.sale_item_id
+                else (items_by_prod.get(req.product_id) if req.product_id else None)
+            )
+            if si is None:
+                raise NotFoundError("Returned item not found in this sale")
+            if req.quantity > si.quantity:
+                raise AppException(
+                    message=f"Return quantity ({req.quantity}) exceeds sold quantity ({si.quantity}) for '{si.product.name}'",
+                    status_code=422,
+                    code="invalid_return_quantity",
+                )
+            ratio = req.quantity / si.quantity
+            gross_part = _q2(req.quantity * si.unit_price)
+            disc_part = _q2(si.discount_amount * ratio)
+            line_taxable = _q2(gross_part - disc_part)
+            line_tax = _q2(line_taxable * si.tax_rate / Decimal("100"))
+            line_tot = _q2(line_taxable + line_tax)
+
+            subtotal += line_taxable
+            tax_total += line_tax
+            total_returned += line_tot
+            restock_items[si.product_id] += req.quantity
+
+        subtotal = _q2(subtotal)
+        tax_total = _q2(tax_total)
+        total_returned = _q2(total_returned)
+        if total_returned <= Decimal("0.00"):
+            raise AppException(
+                message="Return amount must be greater than ₹0.00",
+                status_code=422,
+                code="invalid_return_amount",
+            )
+        if total_returned > max_returnable:
+            total_returned = max_returnable
+            subtotal = _q2(total_returned - tax_total)
+
+        cgst = _q2(tax_total / Decimal("2"))
+        sgst = _q2(tax_total - cgst)
+
+        should_restock = payload.reason_category == "customer_returned"
+        reason_label = payload.reason_category.replace("_", " ").title()
+        reason_text = (
+            f"{reason_label}: {payload.notes.strip()}"
+            if payload.notes and payload.notes.strip()
+            else reason_label
+        )
+
+        if should_restock:
+            for pid in sorted(restock_items.keys()):
+                qty = restock_items[pid]
+                bal = await self.inventory.get_or_create_balance_for_update(
+                    tenant, product_id=pid, warehouse_id=sale.warehouse_id
+                )
+                bal.quantity = bal.quantity + qty
+                await self.inventory.record_movement(
+                    tenant,
+                    product_id=pid,
+                    warehouse_id=sale.warehouse_id,
+                    movement_type=MovementType.RETURN_IN,
+                    quantity_delta=qty,
+                    reference_type="sale_return",
+                    reference_id=str(sale.id),
+                    notes=f"Return ({reason_label}) for {sale.sale_number}",
+                )
+
+        cn_number = await BillingRepository(self.db).next_credit_note_number(
+            tenant, datetime.now(timezone.utc).year
+        )
+        cn = CreditNote(
+            business_id=tenant.business_id,
+            invoice_id=None,
+            sale_id=sale.id,
+            credit_note_number=cn_number,
+            reason=reason_text,
+            return_reason_type=payload.reason_category,
+            restocked=should_restock,
+            subtotal=subtotal,
+            cgst_total=cgst,
+            sgst_total=sgst,
+            igst_total=Decimal("0.00"),
+            total_amount=total_returned,
+            created_by=tenant.user_id,
+        )
+        self.db.add(cn)
+
+        refund = Refund(
+            business_id=tenant.business_id,
+            sale_id=sale.id,
+            reason=reason_text,
+            refund_amount=total_returned,
+            created_by=tenant.user_id,
+        )
+        self.db.add(refund)
+        await self.db.flush()
+
+        if _q2(already_refunded + total_returned) >= sale.total_amount:
+            sale.status = SaleStatus.REFUNDED
+
+        if (
+            sale.payment_method == PaymentMethod.CREDIT
+            and sale.customer_id is not None
+        ):
+            cust_stmt = (
+                select(Customer)
+                .where(
+                    Customer.id == sale.customer_id,
+                    Customer.business_id == tenant.business_id,
+                )
+                .with_for_update()
+            )
+            credit_cust = (await self.db.execute(cust_stmt)).scalar_one_or_none()
+            if credit_cust is not None:
+                credit_cust.outstanding_balance = max(
+                    Decimal("0.00"),
+                    _q2(
+                        (credit_cust.outstanding_balance or Decimal("0.00"))
+                        - total_returned
+                    ),
+                )
+
+        je = await self.ledger.post_sale_credit_note(tenant, cn, sale)
+
+        await self.audit.append(
+            action="sale.returned",
+            entity_type="credit_note",
+            entity_id=str(cn.id),
+            business_id=tenant.business_id,
+            user_id=tenant.user_id,
+            details={
+                "sale_id": str(sale.id),
+                "sale_number": sale.sale_number,
+                "credit_note_number": cn.credit_note_number,
+                "reason_category": payload.reason_category,
+                "restocked": should_restock,
+                "total_amount": str(cn.total_amount),
+                "journal_entry_id": str(je.id),
+            },
+            request_id=request_id,
+            ip_address=ip_address,
+        )
+
+        await self.db.commit()
+        await self.db.refresh(cn)
+        loaded = await self.sales.get_sale(tenant, sale.id)
+        assert loaded is not None
+        return SaleReturnResponse(
+            sale=self._to_sale_response(loaded),
+            credit_note=CreditNoteResponse.model_validate(cn),
+            restocked=should_restock,
+        )
 
     @staticmethod
     def _to_sale_response(sale: Sale) -> SaleResponse:

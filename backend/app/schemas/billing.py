@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Literal, Optional
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -117,11 +117,23 @@ class PaymentResponse(BaseModel):
     created_at: datetime
 
 
+class CreditNoteReturnItemCreate(BaseModel):
+    invoice_item_id: Optional[uuid.UUID] = None
+    product_id: Optional[uuid.UUID] = None
+    quantity: Decimal = Field(
+        ..., gt=Decimal("0.000"), max_digits=12, decimal_places=3
+    )
+
+
 class CreditNoteCreate(BaseModel):
-    reason: str = Field(..., min_length=2, max_length=500)
+    reason: Optional[str] = Field(default=None, min_length=2, max_length=500)
+    return_reason_type: Optional[
+        Literal["customer_returned", "damaged", "expired"]
+    ] = None
     amount: Optional[Decimal] = Field(
         default=None, gt=Decimal("0.00"), max_digits=12, decimal_places=2
     )
+    items: Optional[List[CreditNoteReturnItemCreate]] = None
 
 
 class CreditNoteResponse(BaseModel):
@@ -129,9 +141,12 @@ class CreditNoteResponse(BaseModel):
 
     id: uuid.UUID
     business_id: uuid.UUID
-    invoice_id: uuid.UUID
+    invoice_id: Optional[uuid.UUID] = None
+    sale_id: Optional[uuid.UUID] = None
     credit_note_number: str
     reason: str
+    return_reason_type: Optional[str] = None
+    restocked: bool = False
     subtotal: Decimal
     cgst_total: Decimal
     sgst_total: Decimal

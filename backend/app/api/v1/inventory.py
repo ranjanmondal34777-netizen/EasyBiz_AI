@@ -13,6 +13,8 @@ from app.schemas.inventory import (
     StockBalanceResponse,
     StockMovementCreate,
     StockMovementResponse,
+    StockWriteOffCreate,
+    StockWriteOffResponse,
     WarehouseResponse,
 )
 from app.services.catalog_service import CatalogService
@@ -31,6 +33,7 @@ def _request_meta(request: Request) -> tuple[str | None, str | None]:
 async def list_products(
     search: Optional[str] = Query(default=None, description="Search by name, SKU, or barcode"),
     low_stock: bool = Query(default=False, description="Filter products where stock <= reorder_level"),
+    expiring_soon: bool = Query(default=False, description="Filter products expiring within 15 days or expired"),
     include_inactive: bool = Query(default=False),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_db),
@@ -39,6 +42,7 @@ async def list_products(
         tenant,
         search=search,
         low_stock_only=low_stock,
+        expiring_soon_only=expiring_soon,
         include_inactive=include_inactive,
     )
 
@@ -109,5 +113,24 @@ async def create_stock_movement(
 ) -> StockMovementResponse:
     request_id, ip_address = _request_meta(request)
     return await InventoryService(db).record_movement(
+        tenant, payload, request_id=request_id, ip_address=ip_address
+    )
+
+
+@router.post(
+    "/write-off",
+    response_model=StockWriteOffResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def write_off_stock(
+    payload: StockWriteOffCreate,
+    request: Request,
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> StockWriteOffResponse:
+    request_id, ip_address = _request_meta(request)
+    return await InventoryService(db).write_off_stock(
         tenant, payload, request_id=request_id, ip_address=ip_address
     )

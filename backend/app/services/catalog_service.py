@@ -1,6 +1,8 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import List, Optional
 import uuid
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,12 +74,14 @@ class CatalogService:
         *,
         search: Optional[str] = None,
         low_stock_only: bool = False,
+        expiring_soon_only: bool = False,
         include_inactive: bool = False,
     ) -> List[ProductResponse]:
         rows = await self.catalog.list_products_with_stock(
             tenant,
             search=search,
             low_stock_only=low_stock_only,
+            expiring_soon_only=expiring_soon_only,
             include_inactive=include_inactive,
         )
         return [
@@ -117,6 +121,8 @@ class CatalogService:
             sku=payload.sku.strip(),
             barcode=payload.barcode.strip() if payload.barcode else None,
             hsn_sac=payload.hsn_sac.strip() if payload.hsn_sac else None,
+            batch_number=payload.batch_number.strip() if payload.batch_number else None,
+            expiry_date=payload.expiry_date,
             name=payload.name.strip(),
             description=payload.description.strip() if payload.description else None,
             cost_price=payload.cost_price,
@@ -212,6 +218,8 @@ class CatalogService:
         for field in (
             "barcode",
             "hsn_sac",
+            "batch_number",
+            "expiry_date",
             "name",
             "description",
             "cost_price",
@@ -223,7 +231,7 @@ class CatalogService:
             if field in data:
                 val = data[field]
                 if isinstance(val, str):
-                    val = val.strip()
+                    val = val.strip() or None if field in ("barcode", "hsn_sac", "batch_number") else val.strip()
                 setattr(product, field, val)
 
         await self.db.commit()
@@ -236,6 +244,14 @@ class CatalogService:
     def _to_product_response(
         product: Product, total_stock: Decimal
     ) -> ProductResponse:
+        today_ist = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        days_to_expiry: Optional[int] = (
+            (product.expiry_date - today_ist).days
+            if product.expiry_date is not None
+            else None
+        )
+        is_expired = days_to_expiry is not None and days_to_expiry < 0
+        is_expiring_soon = days_to_expiry is not None and 0 <= days_to_expiry <= 15
         return ProductResponse(
             id=product.id,
             business_id=product.business_id,
@@ -246,6 +262,11 @@ class CatalogService:
             sku=product.sku,
             barcode=product.barcode,
             hsn_sac=product.hsn_sac,
+            batch_number=product.batch_number,
+            expiry_date=product.expiry_date,
+            days_to_expiry=days_to_expiry,
+            is_expired=is_expired,
+            is_expiring_soon=is_expiring_soon,
             name=product.name,
             description=product.description,
             cost_price=product.cost_price,

@@ -8,7 +8,13 @@ from app.core.permissions import require_roles
 from app.core.tenant_context import TenantContext, get_tenant_context
 from app.database.session import get_db
 from app.models.membership import MembershipRole
-from app.schemas.sales import RefundCreate, SaleCreate, SaleResponse
+from app.schemas.sales import (
+    RefundCreate,
+    SaleCreate,
+    SaleResponse,
+    SaleReturnCreate,
+    SaleReturnResponse,
+)
 from app.services.sales_service import SalesService
 
 router = APIRouter(prefix="/sales", tags=["Sales"])
@@ -67,5 +73,25 @@ async def refund_sale(
 ) -> SaleResponse:
     request_id, ip_address = _request_meta(request)
     return await SalesService(db).refund_sale(
+        tenant, sale_id, payload, request_id=request_id, ip_address=ip_address
+    )
+
+
+@router.post(
+    "/{sale_id}/return",
+    response_model=SaleReturnResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def return_sale_items(
+    sale_id: uuid.UUID,
+    payload: SaleReturnCreate,
+    request: Request,
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> SaleReturnResponse:
+    request_id, ip_address = _request_meta(request)
+    return await SalesService(db).process_return(
         tenant, sale_id, payload, request_id=request_id, ip_address=ip_address
     )

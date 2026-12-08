@@ -36,7 +36,13 @@ def _request_meta(request: Request) -> tuple[str | None, str | None]:
 async def record_payment(
     payload: PaymentCreate,
     request: Request,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(
+            MembershipRole.OWNER,
+            MembershipRole.MANAGER,
+            MembershipRole.ACCOUNTANT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> PaymentResponse:
     request_id, ip_address = _request_meta(request)
@@ -47,7 +53,13 @@ async def record_payment(
 
 @router.get("/payments", response_model=List[PaymentResponse])
 async def list_payments(
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(
+            MembershipRole.OWNER,
+            MembershipRole.MANAGER,
+            MembershipRole.ACCOUNTANT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> List[PaymentResponse]:
     return await BillingService(db).list_payments(tenant)
@@ -78,7 +90,13 @@ async def create_expense(
 
 @router.get("/expenses", response_model=List[ExpenseResponse])
 async def list_expenses(
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(
+            MembershipRole.OWNER,
+            MembershipRole.MANAGER,
+            MembershipRole.ACCOUNTANT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> List[ExpenseResponse]:
     return await FinanceService(db).list_expenses(tenant)
@@ -86,7 +104,13 @@ async def list_expenses(
 
 @router.get("/finance/accounts", response_model=List[AccountResponse])
 async def list_accounts(
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(
+            MembershipRole.OWNER,
+            MembershipRole.MANAGER,
+            MembershipRole.ACCOUNTANT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> List[AccountResponse]:
     return await FinanceService(db).list_accounts(tenant)
@@ -113,7 +137,13 @@ async def create_account(
 
 @router.get("/finance/journal-entries", response_model=List[JournalEntryResponse])
 async def list_journal_entries(
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(
+            MembershipRole.OWNER,
+            MembershipRole.MANAGER,
+            MembershipRole.ACCOUNTANT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> List[JournalEntryResponse]:
     return await FinanceService(db).list_journal_entries(tenant)
@@ -121,7 +151,13 @@ async def list_journal_entries(
 
 @router.get("/finance/reports/summary", response_model=FinancialReportSummary)
 async def get_financial_report_summary(
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(
+            MembershipRole.OWNER,
+            MembershipRole.MANAGER,
+            MembershipRole.ACCOUNTANT,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> FinancialReportSummary:
     return await FinanceService(db).get_report_summary(tenant)

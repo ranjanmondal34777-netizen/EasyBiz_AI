@@ -91,7 +91,9 @@ async def record_customer_payment(
 @router.get("/suppliers", response_model=List[SupplierResponse])
 async def list_suppliers(
     search: Optional[str] = Query(default=None),
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> List[SupplierResponse]:
     return await PartiesService(db).list_suppliers(tenant, search=search)
@@ -115,7 +117,9 @@ async def create_supplier(
 @router.get("/suppliers/{supplier_id}", response_model=SupplierResponse)
 async def get_supplier(
     supplier_id: uuid.UUID,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> SupplierResponse:
     service = PartiesService(db)

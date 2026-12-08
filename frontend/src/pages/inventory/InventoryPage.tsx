@@ -34,6 +34,9 @@ import { formatINR, formatQty } from "../../utils/format";
 
 export function InventoryPage() {
   const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const businesses = useAuthStore((s) => s.businesses);
+  const activeBusiness = businesses.find((b) => b.id === activeBusinessId);
+  const isCashier = activeBusiness?.role === "cashier";
   const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
   const initialCache = getTabCache(activeBusinessId, "inventory");
 
@@ -338,22 +341,30 @@ export function InventoryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowAddCategory(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <FolderPlus className="h-4 w-4" />
-            Add Category
-          </button>
-          <button
-            type="button"
-            onClick={openAddProductModal}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-700"
-          >
-            <Plus className="h-4 w-4" />
-            Add Product
-          </button>
+          {isCashier ? (
+            <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">
+              Read-Only Stock Lookup
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowAddCategory(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <FolderPlus className="h-4 w-4" />
+                Add Category
+              </button>
+              <button
+                type="button"
+                onClick={openAddProductModal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+              >
+                <Plus className="h-4 w-4" />
+                Add Product
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -434,7 +445,7 @@ export function InventoryPage() {
                   <th className="px-4 py-3 text-right">Selling Price</th>
                   <th className="px-4 py-3 text-right">Stock</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  {!isCashier && <th className="px-4 py-3 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -491,36 +502,38 @@ export function InventoryPage() {
                         ) : null}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditProductModal(prod)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                          title="Edit Product & Batch / Expiry"
-                        >
-                          <Pencil className="h-3 w-3" />
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdjustProduct(prod);
-                            setDrawerMode("write_off");
-                            setWoQty("1");
-                            setWoReason("damaged");
-                            setWoNotes("");
-                            setAdjType("purchase_in");
-                            setAdjDelta("");
-                            setAdjNotes("");
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-[#FFF4E0]"
-                        >
-                          <ArrowUpDown className="h-3.5 w-3.5" />
-                          Write Off / Adjust Stock
-                        </button>
-                      </div>
-                    </td>
+                    {!isCashier && (
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditProductModal(prod)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            title="Edit Product & Batch / Expiry"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAdjustProduct(prod);
+                              setDrawerMode("write_off");
+                              setWoQty("1");
+                              setWoReason("damaged");
+                              setWoNotes("");
+                              setAdjType("purchase_in");
+                              setAdjDelta("");
+                              setAdjNotes("");
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-[#FFF4E0]"
+                          >
+                            <ArrowUpDown className="h-3.5 w-3.5" />
+                            Write Off / Adjust Stock
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

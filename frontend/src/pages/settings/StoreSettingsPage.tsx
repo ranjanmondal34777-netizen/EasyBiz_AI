@@ -8,12 +8,15 @@ import {
   ShieldCheck,
   Store,
   User,
+  UserPlus,
+  Users,
+  UserX,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { businessApi, extractErrorMessage } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
-import type { BusinessDetail } from "../../types/api";
+import type { BusinessDetail, StaffMember } from "../../types/api";
 
 const INDIAN_STATES = [
   "West Bengal (19)",
@@ -69,6 +72,17 @@ export function StoreSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  // Counter Staff & Roles (OWNER only)
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [loadingStaff, setLoadingStaff] = useState(false);
+  const [staffName, setStaffName] = useState("");
+  const [staffEmail, setStaffEmail] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
+  const [staffPhone, setStaffPhone] = useState("");
+  const [staffRole, setStaffRole] = useState<"cashier" | "manager">("cashier");
+  const [invitingStaff, setInvitingStaff] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+
   const loadDetail = useCallback(async () => {
     if (!activeBusinessId) return;
     setError(null);
@@ -82,6 +96,15 @@ export function StoreSettingsPage() {
       setUpiId(
         bizDetail.upi_id ?? (isDemoSession ? "sharma.kirana@okaxis" : "")
       );
+      if (bizDetail.role === "owner") {
+        setLoadingStaff(true);
+        try {
+          const staffList = await businessApi.listStaff(activeBusinessId);
+          setStaff(staffList);
+        } finally {
+          setLoadingStaff(false);
+        }
+      }
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -92,6 +115,71 @@ export function StoreSettingsPage() {
   useEffect(() => {
     loadDetail();
   }, [loadDetail]);
+
+  const handleInviteStaff = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeBusinessId || !canEdit) return;
+    setError(null);
+    setSuccessMsg(null);
+    if (staffName.trim().length < 2) {
+      setError("Staff name must be at least 2 characters.");
+      return;
+    }
+    if (staffPassword.length < 4) {
+      setError("Password or Counter PIN must be at least 4 characters/digits.");
+      return;
+    }
+    setInvitingStaff(true);
+    try {
+      const created = await businessApi.inviteStaff(activeBusinessId, {
+        name: staffName.trim(),
+        email: staffEmail.trim(),
+        password: staffPassword,
+        phone: staffPhone.trim() || undefined,
+        role: staffRole,
+      });
+      setStaffName("");
+      setStaffEmail("");
+      setStaffPassword("");
+      setStaffPhone("");
+      setStaff((prev) => {
+        const filtered = prev.filter(
+          (m) => m.membership_id !== created.membership_id
+        );
+        return [...filtered, created];
+      });
+      setSuccessMsg(
+        `${created.name} (${created.role.toUpperCase()}) now has store access.`
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setInvitingStaff(false);
+    }
+  };
+
+  const handleRevokeStaff = async (member: StaffMember) => {
+    if (!activeBusinessId || !canEdit) return;
+    setRevokingId(member.membership_id);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const updated = await businessApi.revokeStaff(
+        activeBusinessId,
+        member.membership_id
+      );
+      setStaff((prev) =>
+        prev.map((m) =>
+          m.membership_id === updated.membership_id ? updated : m
+        )
+      );
+      setSuccessMsg(`Revoked store access for ${member.name}.`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setRevokingId(null);
+    }
+  };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -474,6 +562,208 @@ export function StoreSettingsPage() {
             </section>
           </div>
         </div>
+      )}
+
+      {/* Counter Staff & Roles (OWNER Only) */}
+      {!loading && activeSummary?.role === "owner" && (
+        <section className="rounded-3xl border border-[#24123A]/10 bg-white p-6 shadow-sm">
+          <div className="flex flex-col gap-2 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FFF4E0] text-[#24123A]">
+                <Users className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-[#24123A]">
+                  Counter Staff &amp; Roles
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Create Cashier accounts for Counter POS (strictly blocked from Finance, Profit, Approvals &amp; Settings)
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1 self-start rounded-full bg-[#24123A]/5 px-2.5 py-1 text-[11px] font-bold text-[#24123A]">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#1F7A5A]" />
+              OWNER Only
+            </span>
+          </div>
+
+          <div className="mt-5 grid gap-6 lg:grid-cols-12">
+            {/* Invite / Create Staff Form */}
+            <form
+              onSubmit={handleInviteStaff}
+              className="space-y-3.5 rounded-2xl border border-slate-100 bg-[#FFFDF7] p-4 lg:col-span-5"
+            >
+              <div className="flex items-center gap-2">
+                <UserPlus className="h-4 w-4 text-[#24123A]" />
+                <h4 className="text-sm font-extrabold text-[#24123A]">
+                  Add / Invite Staff Member
+                </h4>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Staff Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  disabled={!canEdit}
+                  value={staffName}
+                  onChange={(e) => setStaffName(e.target.value)}
+                  placeholder="Ramesh Kumar"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-50"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Login Email *
+                </label>
+                <input
+                  type="email"
+                  required
+                  disabled={!canEdit}
+                  value={staffEmail}
+                  onChange={(e) => setStaffEmail(e.target.value)}
+                  placeholder="cashier@yourstore.in"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-50"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Password / PIN *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={4}
+                    disabled={!canEdit}
+                    value={staffPassword}
+                    onChange={(e) => setStaffPassword(e.target.value)}
+                    placeholder="4+ digits or password"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Phone (optional)
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={staffPhone}
+                    onChange={(e) => setStaffPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-50"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Access Role *
+                </label>
+                <select
+                  disabled={!canEdit}
+                  value={staffRole}
+                  onChange={(e) =>
+                    setStaffRole(e.target.value as "cashier" | "manager")
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-[#24123A] disabled:bg-slate-50"
+                >
+                  <option value="cashier">
+                    CASHIER — Quick POS, Customers &amp; Read-only Stock
+                  </option>
+                  <option value="manager">
+                    MANAGER — Inventory, Billing, Suppliers &amp; Approvals
+                  </option>
+                </select>
+              </div>
+
+              {canEdit ? (
+                <button
+                  type="submit"
+                  disabled={invitingStaff}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#24123A] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#3A2159] disabled:opacity-60"
+                >
+                  <UserPlus className="h-4 w-4 text-[#FFD76A]" />
+                  {invitingStaff ? "Creating account..." : "Create Staff Account"}
+                </button>
+              ) : (
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                  Staff account creation is disabled on the shared Demo Store. Sign up with your own store account to add Cashiers &amp; Managers.
+                </p>
+              )}
+            </form>
+
+            {/* Staff Roster Table */}
+            <div className="lg:col-span-7">
+              <h4 className="mb-3 text-sm font-extrabold text-[#24123A]">
+                Store Staff Roster ({staff.filter((s) => s.is_active).length} active)
+              </h4>
+              {loadingStaff ? (
+                <div className="h-32 animate-pulse rounded-2xl bg-slate-50" />
+              ) : staff.length === 0 ? (
+                <p className="rounded-2xl border border-slate-100 bg-slate-50 p-5 text-xs text-slate-500">
+                  No staff members found.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
+                  {staff.map((member) => (
+                    <div
+                      key={member.membership_id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-[#24123A]">
+                            {member.name}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                              member.role === "owner"
+                                ? "bg-[#24123A] text-[#FFD76A]"
+                                : member.role === "manager"
+                                  ? "bg-blue-50 text-blue-700"
+                                  : "bg-emerald-50 text-emerald-700"
+                            }`}
+                          >
+                            {member.role}
+                          </span>
+                          {!member.is_active && (
+                            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                              Revoked
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 truncate font-mono text-xs text-slate-500">
+                          {member.email}
+                          {member.phone ? ` · ${member.phone}` : ""}
+                        </p>
+                      </div>
+
+                      {member.role !== "owner" && member.is_active && canEdit && (
+                        <button
+                          type="button"
+                          disabled={revokingId === member.membership_id}
+                          onClick={() => handleRevokeStaff(member)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                        >
+                          <UserX className="h-3.5 w-3.5" />
+                          {revokingId === member.membership_id
+                            ? "Revoking..."
+                            : "Revoke"}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
       )}
     </div>
   );

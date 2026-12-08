@@ -143,7 +143,13 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
         setSession(auth.user, auth.tokens);
         const businesses = await businessApi.list();
         setBusinesses(businesses);
-        navigate(businesses.length === 0 ? "/onboarding" : "/dashboard");
+        const targetRoute =
+          businesses.length === 0
+            ? "/onboarding"
+            : businesses[0].role === "cashier"
+              ? "/dashboard/sales"
+              : "/dashboard";
+        navigate(targetRoute);
       } else {
         const auth = await authApi.register({
           name: fullName.trim(),

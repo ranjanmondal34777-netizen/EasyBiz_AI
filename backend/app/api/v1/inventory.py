@@ -1,7 +1,7 @@
 from typing import List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import require_roles
@@ -76,6 +76,25 @@ async def update_product(
     db: AsyncSession = Depends(get_db),
 ) -> ProductResponse:
     return await CatalogService(db).update_product(tenant, product_id, payload)
+
+
+@router.delete(
+    "/products/{product_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_product(
+    product_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    request_id, ip_address = _request_meta(request)
+    await CatalogService(db).deactivate_product(
+        tenant, product_id, request_id=request_id, ip_address=ip_address
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/warehouses", response_model=List[WarehouseResponse])

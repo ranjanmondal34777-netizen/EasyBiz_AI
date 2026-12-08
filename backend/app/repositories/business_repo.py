@@ -13,6 +13,7 @@ from app.models.catalog import Unit
 from app.models.finance import Account, AccountType, FinancialPeriod
 from app.models.inventory import Warehouse
 from app.models.membership import Membership, MembershipRole
+from app.models.user import User
 
 DEFAULT_UNITS = (
     ("Piece", "pcs"),
@@ -167,3 +168,35 @@ class BusinessRepository:
         await self.db.flush()
 
         return business, branch, membership
+
+    async def list_staff(
+        self, business_id: uuid.UUID
+    ) -> List[Tuple[Membership, User]]:
+        stmt = (
+            select(Membership, User)
+            .join(User, Membership.user_id == User.id)
+            .where(Membership.business_id == business_id)
+            .order_by(Membership.is_active.desc(), Membership.created_at.asc())
+        )
+        result = await self.db.execute(stmt)
+        return list(result.all())
+
+    async def get_membership_by_id(
+        self, business_id: uuid.UUID, membership_id: uuid.UUID
+    ) -> Optional[Membership]:
+        stmt = select(Membership).where(
+            Membership.id == membership_id,
+            Membership.business_id == business_id,
+        )
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_membership_by_user(
+        self, business_id: uuid.UUID, user_id: uuid.UUID
+    ) -> Optional[Membership]:
+        stmt = select(Membership).where(
+            Membership.business_id == business_id,
+            Membership.user_id == user_id,
+        )
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()

@@ -14,8 +14,13 @@ import {
   X,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 
-import { DashboardLayout, NavSection } from "../../layouts/DashboardLayout";
+import {
+  DashboardLayout,
+  isSectionAllowedForRole,
+  NavSection,
+} from "../../layouts/DashboardLayout";
 import {
   approvalsApi,
   businessApi,
@@ -100,16 +105,75 @@ function isSameISTDate(iso: string, now: Date): boolean {
   return fmt(new Date(iso)) === fmt(now);
 }
 
+const VALID_URL_SECTIONS: ReadonlySet<string> = new Set([
+  "overview",
+  "inventory",
+  "sales",
+  "billing",
+  "finance",
+  "customers",
+  "suppliers",
+  "ai-assistant",
+  "approvals",
+  "settings",
+]);
+
+function parseSectionFromPath(
+  pathname: string,
+  fallback: NavSection
+): NavSection {
+  if (pathname === "/approvals" || pathname === "/approvals/") {
+    return "approvals";
+  }
+  const normalized = pathname.replace(/\/+$/, "");
+  if (normalized === "/dashboard" || normalized === "") {
+    return fallback;
+  }
+  if (normalized.startsWith("/dashboard/")) {
+    const sub = normalized.slice("/dashboard/".length).split("/")[0];
+    if (VALID_URL_SECTIONS.has(sub)) {
+      return sub as NavSection;
+    }
+  }
+  return fallback;
+}
+
 export function OverviewPage({
   initialSection = "overview",
 }: {
   initialSection?: NavSection;
 }) {
-  const { activeBusinessId, setBusinesses } = useAuthStore();
+  const { activeBusinessId, businesses, setBusinesses } = useAuthStore();
+  const activeBusiness = businesses.find((b) => b.id === activeBusinessId) ?? null;
+  const isCashier = activeBusiness?.role === "cashier";
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
   const initialOverview = getTabCache(activeBusinessId, "overview");
 
-  const [activeSection, setActiveSection] = useState<NavSection>(initialSection);
+  const rawSection = parseSectionFromPath(location.pathname, initialSection);
+  const activeSection: NavSection =
+    isCashier && !isSectionAllowedForRole(rawSection, activeBusiness?.role)
+      ? "sales"
+      : rawSection;
+
+  const setActiveSection = useCallback(
+    (section: NavSection) => {
+      if (isCashier && !isSectionAllowedForRole(section, activeBusiness?.role)) {
+        navigate("/dashboard/sales", { replace: true });
+        return;
+      }
+      navigate(section === "overview" ? "/dashboard" : `/dashboard/${section}`);
+    },
+    [isCashier, activeBusiness?.role, navigate]
+  );
+
+  useEffect(() => {
+    if (isCashier && !isSectionAllowedForRole(rawSection, activeBusiness?.role)) {
+      navigate("/dashboard/sales", { replace: true });
+    }
+  }, [isCashier, rawSection, activeBusiness?.role, navigate]);
   const [business, setBusiness] = useState<BusinessDetail | null>(
     initialOverview?.business ?? null
   );
@@ -133,7 +197,7 @@ export function OverviewPage({
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
 
   const refreshPendingApprovals = useCallback(async () => {
-    if (!activeBusinessId) {
+    if (!activeBusinessId || isCashier) {
       setPendingApprovalsCount(0);
       return;
     }
@@ -143,7 +207,7 @@ export function OverviewPage({
     } catch {
       // Ignore if unavailable
     }
-  }, [activeBusinessId]);
+  }, [activeBusinessId, isCashier]);
 
   useEffect(() => {
     refreshPendingApprovals();
@@ -166,7 +230,7 @@ export function OverviewPage({
   }, [setBusinesses]);
 
   useEffect(() => {
-    if (!activeBusinessId || activeSection !== "overview") {
+    if (!activeBusinessId || activeSection !== "overview" || isCashier) {
       return;
     }
     const cached = getTabCache(activeBusinessId, "overview");
@@ -211,7 +275,7 @@ export function OverviewPage({
     return () => {
       cancelled = true;
     };
-  }, [activeBusinessId, activeSection, setTabCache]);
+  }, [activeBusinessId, activeSection, isCashier, setTabCache]);
 
   const kpis = useMemo(() => {
     const now = new Date();

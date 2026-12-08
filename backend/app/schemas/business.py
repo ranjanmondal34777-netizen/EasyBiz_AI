@@ -3,7 +3,7 @@ import re
 from typing import List, Optional
 import uuid
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.membership import MembershipRole
 
@@ -99,3 +99,29 @@ class BusinessSummaryResponse(BaseModel):
 
 class BusinessDetailResponse(BusinessSummaryResponse):
     branches: List[BranchResponse] = Field(default_factory=list)
+
+
+class StaffInviteRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    email: EmailStr
+    password: str = Field(..., min_length=4, max_length=128)
+    phone: Optional[str] = Field(default=None, max_length=20)
+    role: MembershipRole = Field(default=MembershipRole.CASHIER)
+
+    @field_validator("role")
+    @classmethod
+    def validate_staff_role(cls, v: MembershipRole) -> MembershipRole:
+        if v not in (MembershipRole.CASHIER, MembershipRole.MANAGER):
+            raise ValueError("Staff role must be 'cashier' or 'manager'")
+        return v
+
+
+class StaffMemberResponse(BaseModel):
+    membership_id: uuid.UUID
+    user_id: uuid.UUID
+    name: str
+    email: EmailStr
+    phone: Optional[str] = None
+    role: MembershipRole
+    is_active: bool
+    created_at: datetime

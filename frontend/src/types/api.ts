@@ -67,6 +67,25 @@ export interface UpdateBusinessPayload {
   address?: string | null;
 }
 
+export interface StaffMember {
+  membership_id: string;
+  user_id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  role: MembershipRole;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface InviteStaffPayload {
+  name: string;
+  email: string;
+  password: string;
+  phone?: string;
+  role: "cashier" | "manager";
+}
+
 // --- Phase 2: Catalog & Inventory ---
 export interface Category {
   id: string;

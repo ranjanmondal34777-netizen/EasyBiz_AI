@@ -27,7 +27,9 @@ def _request_meta(request: Request) -> tuple[str | None, str | None]:
 
 @router.get("/purchase-orders", response_model=List[PurchaseOrderResponse])
 async def list_purchase_orders(
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> List[PurchaseOrderResponse]:
     return await ProcurementService(db).list_purchase_orders(tenant)
@@ -76,7 +78,9 @@ async def receive_purchase_order(
 )
 async def list_supplier_products(
     supplier_id: uuid.UUID,
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> List[SupplierProductResponse]:
     return await ProcurementService(db).list_supplier_products(tenant, supplier_id)

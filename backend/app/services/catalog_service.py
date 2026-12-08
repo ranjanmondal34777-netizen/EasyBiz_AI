@@ -240,6 +240,30 @@ class CatalogService:
         total_stock = await self.catalog.get_product_total_stock(tenant, product.id)
         return self._to_product_response(loaded, total_stock)
 
+    async def deactivate_product(
+        self,
+        tenant: TenantContext,
+        product_id: uuid.UUID,
+        *,
+        request_id: Optional[str] = None,
+        ip_address: Optional[str] = None,
+    ) -> None:
+        product = await self.catalog.get_product(tenant, product_id)
+        if product is None:
+            raise NotFoundError("Product not found")
+        product.is_active = False
+        await self.audit.append(
+            action="product.deleted",
+            entity_type="product",
+            entity_id=str(product.id),
+            business_id=tenant.business_id,
+            user_id=tenant.user_id,
+            details={"sku": product.sku, "name": product.name},
+            request_id=request_id,
+            ip_address=ip_address,
+        )
+        await self.db.commit()
+
     @staticmethod
     def _to_product_response(
         product: Product, total_stock: Decimal

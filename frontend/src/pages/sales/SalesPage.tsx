@@ -59,6 +59,7 @@ export function SalesPage() {
     businesses.find((b) => b.id === activeBusinessId) ?? null;
   const isDemoSession =
     isDemo || user?.email.toLowerCase() === "demo@easybiz.in";
+  const isCashier = activeBusiness?.role === "cashier";
   const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
   const initialCache = getTabCache(activeBusinessId, "sales");
   const initialCatalog = inventoryApi.getCachedProducts();
@@ -760,7 +761,7 @@ export function SalesPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          {sale.status === "completed" && (
+                          {!isCashier && sale.status === "completed" && (
                             <button
                               type="button"
                               onClick={() => setReturnSale(sale)}
@@ -794,7 +795,7 @@ export function SalesPage() {
                             }}
                             className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                           >
-                            View / Refund
+                            {isCashier ? "Details" : "View / Refund"}
                           </button>
                         </div>
                       </td>
@@ -871,7 +872,7 @@ export function SalesPage() {
               </div>
             </div>
 
-            {selectedSale.status === "completed" ? (
+            {!isCashier && selectedSale.status === "completed" ? (
               <form
                 onSubmit={handleRefund}
                 className="mt-5 space-y-3 border-t border-slate-200 pt-4"

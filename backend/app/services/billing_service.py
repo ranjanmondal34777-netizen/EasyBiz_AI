@@ -268,6 +268,33 @@ class BillingService:
         assert loaded is not None
         return self._to_invoice_response(loaded)
 
+    async def delete_draft_invoice(
+        self,
+        tenant: TenantContext,
+        invoice_id: uuid.UUID,
+        *,
+        request_id: Optional[str] = None,
+        ip_address: Optional[str] = None,
+    ) -> None:
+        invoice = await self.billing.get_invoice(tenant, invoice_id, for_update=True)
+        if invoice is None:
+            raise NotFoundError("Invoice not found")
+        if invoice.status != InvoiceStatus.DRAFT:
+            raise ConflictError(
+                f"Cannot delete invoice in '{invoice.status.value}' status; issue a credit note instead"
+            )
+        await self.db.delete(invoice)
+        await self.audit.append(
+            action="invoice.deleted_draft",
+            entity_type="invoice",
+            entity_id=str(invoice_id),
+            business_id=tenant.business_id,
+            user_id=tenant.user_id,
+            request_id=request_id,
+            ip_address=ip_address,
+        )
+        await self.db.commit()
+
     async def finalize_invoice(
         self,
         tenant: TenantContext,

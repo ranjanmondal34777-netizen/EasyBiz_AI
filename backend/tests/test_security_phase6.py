@@ -415,27 +415,111 @@ async def test_cross_tenant_isolation_and_rbac_across_all_phases(
             )
         ).status_code == 403
 
-        # --- RBAC enforcement checks (Cashier on Business A) ---
-        cashier_reg = await _register_user(
-            client, "Cashier Sec", "cashiersec@example.com"
+        # --- RBAC enforcement checks (Owner Staff Creation, Cashier Isolation & Revocation) ---
+        staff_create = await client.post(
+            f"/api/v1/businesses/{biz_a_id}/staff",
+            headers=headers_a,
+            json={
+                "name": "Counter Cashier",
+                "email": "cashiersec@example.com",
+                "password": "4321",
+                "role": "cashier",
+            },
         )
-        cashier_id = uuid.UUID(cashier_reg["user"]["id"])
-        cashier_token = cashier_reg["tokens"]["access_token"]
-        db_session.add(
-            Membership(
-                user_id=cashier_id,
-                business_id=uuid.UUID(biz_a_id),
-                role=MembershipRole.CASHIER,
-                is_active=True,
-            )
+        assert staff_create.status_code == 201, staff_create.text
+        cashier_membership_id = staff_create.json()["membership_id"]
+        assert staff_create.json()["role"] == "cashier"
+        assert staff_create.json()["is_active"] is True
+
+        staff_list = await client.get(
+            f"/api/v1/businesses/{biz_a_id}/staff",
+            headers=headers_a,
         )
-        await db_session.commit()
+        assert staff_list.status_code == 200
+        assert any(
+            m["email"] == "cashiersec@example.com" and m["role"] == "cashier"
+            for m in staff_list.json()
+        )
+
+        # Cashier logs in with their PIN/password
+        cashier_login = await client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "10.0.0.51"},
+            json={"email": "cashiersec@example.com", "password": "4321"},
+        )
+        assert cashier_login.status_code == 200, cashier_login.text
+        cashier_token = cashier_login.json()["tokens"]["access_token"]
         cashier_headers = {
             "Authorization": f"Bearer {cashier_token}",
             "X-Business-ID": biz_a_id,
         }
 
-        # Cashier blocked (403) from sensitive write actions
+        cashier_biz_list = await client.get(
+            "/api/v1/businesses",
+            headers={"Authorization": f"Bearer {cashier_token}"},
+        )
+        assert cashier_biz_list.status_code == 200
+        assert cashier_biz_list.json()[0]["role"] == "cashier"
+
+        # Cashier strictly blocked (403 Forbidden) from Finance, Settings/Staff, Suppliers/POs, Approvals, and Deletes
+        assert (
+            await client.get("/api/v1/finance/reports/summary", headers=cashier_headers)
+        ).status_code == 403
+        assert (
+            await client.get("/api/v1/finance/accounts", headers=cashier_headers)
+        ).status_code == 403
+        assert (
+            await client.get("/api/v1/finance/journal-entries", headers=cashier_headers)
+        ).status_code == 403
+        assert (
+            await client.get("/api/v1/expenses", headers=cashier_headers)
+        ).status_code == 403
+        assert (
+            await client.get("/api/v1/payments", headers=cashier_headers)
+        ).status_code == 403
+        assert (
+            await client.get(f"/api/v1/businesses/{biz_a_id}", headers=cashier_headers)
+        ).status_code == 403
+        assert (
+            await client.patch(
+                f"/api/v1/businesses/{biz_a_id}",
+                headers=cashier_headers,
+                json={"name": "Hijacked Store Name"},
+            )
+        ).status_code == 403
+        assert (
+            await client.get(
+                f"/api/v1/businesses/{biz_a_id}/staff", headers=cashier_headers
+            )
+        ).status_code == 403
+        assert (
+            await client.post(
+                f"/api/v1/businesses/{biz_a_id}/staff",
+                headers=cashier_headers,
+                json={
+                    "name": "Rogue User",
+                    "email": "rogue@example.com",
+                    "password": "StrongPassword123!",
+                    "role": "manager",
+                },
+            )
+        ).status_code == 403
+        assert (
+            await client.get("/api/v1/suppliers", headers=cashier_headers)
+        ).status_code == 403
+        assert (
+            await client.post(
+                "/api/v1/suppliers",
+                headers=cashier_headers,
+                json={"name": "Unauthorized Supplier"},
+            )
+        ).status_code == 403
+        assert (
+            await client.get("/api/v1/purchase-orders", headers=cashier_headers)
+        ).status_code == 403
+        assert (
+            await client.get("/api/v1/approvals", headers=cashier_headers)
+        ).status_code == 403
         assert (
             await client.post(
                 f"/api/v1/approvals/{approval_a_id}/approve",
@@ -445,6 +529,18 @@ async def test_cross_tenant_isolation_and_rbac_across_all_phases(
         assert (
             await client.post(
                 f"/api/v1/invoices/{inv_a['id']}/finalize",
+                headers=cashier_headers,
+            )
+        ).status_code == 403
+        assert (
+            await client.delete(
+                f"/api/v1/invoices/{inv_a['id']}",
+                headers=cashier_headers,
+            )
+        ).status_code == 403
+        assert (
+            await client.delete(
+                f"/api/v1/inventory/products/{prod_a['id']}",
                 headers=cashier_headers,
             )
         ).status_code == 403
@@ -460,26 +556,47 @@ async def test_cross_tenant_isolation_and_rbac_across_all_phases(
                 },
             )
         ).status_code == 403
-        assert (
-            await client.post(
-                "/api/v1/suppliers",
-                headers=cashier_headers,
-                json={"name": "Unauthorized Supplier"},
-            )
-        ).status_code == 403
 
-        # Cashier IS allowed to view products and create a POS sale
+        # Cashier IS allowed to read products, create a POS sale, view customers, and record customer payments
         assert (
             await client.get("/api/v1/inventory/products", headers=cashier_headers)
         ).status_code == 200
+        cust_res = await client.post(
+            "/api/v1/customers",
+            headers=cashier_headers,
+            json={"name": "Walk-in Khata", "phone": "+919876543219"},
+        )
+        assert cust_res.status_code == 201
+        cust_id = cust_res.json()["id"]
+
         cashier_sale = await client.post(
             "/api/v1/sales",
             headers=cashier_headers,
             json={
-                "payment_method": "upi",
+                "customer_id": cust_id,
+                "payment_method": "credit",
                 "items": [{"product_id": prod_a["id"], "quantity": "1.000"}],
             },
         )
         assert cashier_sale.status_code == 201
+
+        khata_pay = await client.post(
+            f"/api/v1/customers/{cust_id}/payments",
+            headers=cashier_headers,
+            json={"amount": "20.00", "payment_mode": "cash", "notes": "Counter cash"},
+        )
+        assert khata_pay.status_code == 201
+
+        # Owner revokes Cashier access -> Cashier immediately blocked with 403 everywhere
+        revoke_res = await client.delete(
+            f"/api/v1/businesses/{biz_a_id}/staff/{cashier_membership_id}",
+            headers=headers_a,
+        )
+        assert revoke_res.status_code == 200
+        assert revoke_res.json()["is_active"] is False
+
+        assert (
+            await client.get("/api/v1/inventory/products", headers=cashier_headers)
+        ).status_code == 403
     finally:
         fastapi_app.dependency_overrides.pop(get_llm_adapter, None)

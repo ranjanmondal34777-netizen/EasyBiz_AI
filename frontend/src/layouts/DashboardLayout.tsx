@@ -20,6 +20,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { WorkspaceSwitcher } from "../components/common/WorkspaceSwitcher";
 import { useAuthStore } from "../stores/authStore";
+import type { MembershipRole } from "../types/api";
 
 export type NavSection =
   | "overview"
@@ -32,6 +33,23 @@ export type NavSection =
   | "ai-assistant"
   | "approvals"
   | "settings";
+
+export const CASHIER_ALLOWED_SECTIONS: NavSection[] = [
+  "sales",
+  "inventory",
+  "customers",
+  "ai-assistant",
+];
+
+export function isSectionAllowedForRole(
+  section: NavSection,
+  role?: MembershipRole | null
+): boolean {
+  if (role === "cashier") {
+    return CASHIER_ALLOWED_SECTIONS.includes(section);
+  }
+  return true;
+}
 
 interface NavItem {
   id: NavSection;
@@ -80,6 +98,15 @@ export function DashboardLayout({
   const navigate = useNavigate();
   const { user, businesses, activeBusinessId, logout } = useAuthStore();
   const activeBusiness = businesses.find((b) => b.id === activeBusinessId);
+  const isCashier = activeBusiness?.role === "cashier";
+
+  const visibleNavItems = isCashier
+    ? NAV_ITEMS.filter((item) => isSectionAllowedForRole(item.id, activeBusiness?.role))
+    : NAV_ITEMS;
+
+  const visibleMobileDockIds = isCashier
+    ? (["sales", "inventory", "customers", "ai-assistant"] as NavSection[])
+    : MOBILE_DOCK_IDS;
 
   const handleLogout = () => {
     logout();
@@ -129,7 +156,7 @@ export function DashboardLayout({
           className="mt-6 space-y-1.5 overflow-y-auto"
           aria-label="Main workspace navigation"
         >
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
             const badge = getBadge(item.id);
@@ -235,6 +262,13 @@ export function DashboardLayout({
           </div>
 
           <div className="flex items-center gap-2.5">
+            {isCashier && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#1F7A5A]" />
+                Counter Mode (Cashier)
+              </span>
+            )}
+
             <button
               type="button"
               onClick={() => onSelectSection("sales")}
@@ -244,19 +278,21 @@ export function DashboardLayout({
               <span>New Bill</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onSelectSection("approvals")}
-              aria-label="Pending approvals"
-              className="relative rounded-xl border border-[#24123A]/10 bg-white p-2 text-[#24123A] transition hover:bg-[#FFF4E0]"
-            >
-              <Bell className="h-4 w-4" />
-              {pendingApprovalsCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#FF5C8A] text-[10px] font-bold text-white">
-                  {pendingApprovalsCount}
-                </span>
-              )}
-            </button>
+            {!isCashier && (
+              <button
+                type="button"
+                onClick={() => onSelectSection("approvals")}
+                aria-label="Pending approvals"
+                className="relative rounded-xl border border-[#24123A]/10 bg-white p-2 text-[#24123A] transition hover:bg-[#FFF4E0]"
+              >
+                <Bell className="h-4 w-4" />
+                {pendingApprovalsCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#FF5C8A] text-[10px] font-bold text-white">
+                    {pendingApprovalsCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </header>
 
@@ -270,7 +306,7 @@ export function DashboardLayout({
         aria-label="Mobile workspace navigation"
         className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-[#24123A]/10 bg-white/95 py-2 backdrop-blur lg:hidden"
       >
-        {MOBILE_DOCK_IDS.map((id) => {
+        {visibleMobileDockIds.map((id) => {
           const item = NAV_ITEMS.find((n) => n.id === id)!;
           const Icon = item.icon;
           const active = activeSection === id;

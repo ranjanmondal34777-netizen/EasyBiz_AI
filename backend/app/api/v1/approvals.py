@@ -28,7 +28,9 @@ def _request_meta(request: Request) -> tuple[str | None, str | None]:
 @router.get("", response_model=List[ApprovalResponse])
 async def list_approvals(
     status_filter: Optional[ApprovalStatus] = Query(default=None, alias="status"),
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> List[ApprovalResponse]:
     return await ApprovalService(db).list_approvals(tenant, status=status_filter)
@@ -36,7 +38,9 @@ async def list_approvals(
 
 @router.get("/notifications", response_model=List[NotificationEventResponse])
 async def list_notifications(
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(
+        require_roles(MembershipRole.OWNER, MembershipRole.MANAGER)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> List[NotificationEventResponse]:
     return await ApprovalService(db).list_notifications(tenant)

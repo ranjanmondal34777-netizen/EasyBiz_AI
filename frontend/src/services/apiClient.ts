@@ -29,6 +29,7 @@ import type {
   CustomerDetail,
   Expense,
   FinancialReportSummary,
+  InviteStaffPayload,
   Invoice,
   InvoicePayment,
   InvoicePaymentMethod,
@@ -40,6 +41,7 @@ import type {
   ReturnReasonCategory,
   Sale,
   SaleReturnResponse,
+  StaffMember,
   StockBalance,
   StockMovement,
   StockMovementCreatePayload,
@@ -225,6 +227,34 @@ export const businessApi = {
     const res = await apiClient.patch<BusinessDetail>(
       `/businesses/${businessId}`,
       payload
+    );
+    return res.data;
+  },
+
+  listStaff: async (businessId: string): Promise<StaffMember[]> => {
+    const res = await apiClient.get<StaffMember[]>(
+      `/businesses/${businessId}/staff`
+    );
+    return res.data;
+  },
+
+  inviteStaff: async (
+    businessId: string,
+    payload: InviteStaffPayload
+  ): Promise<StaffMember> => {
+    const res = await apiClient.post<StaffMember>(
+      `/businesses/${businessId}/staff`,
+      payload
+    );
+    return res.data;
+  },
+
+  revokeStaff: async (
+    businessId: string,
+    membershipId: string
+  ): Promise<StaffMember> => {
+    const res = await apiClient.delete<StaffMember>(
+      `/businesses/${businessId}/staff/${membershipId}`
     );
     return res.data;
   },

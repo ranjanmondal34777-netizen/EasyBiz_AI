@@ -1,8 +1,7 @@
 import { ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
-import { LoginPage } from "./pages/auth/LoginPage";
-import { RegisterPage } from "./pages/auth/RegisterPage";
+import AuthPage from "./pages/auth/AuthPage";
 import { OnboardingPage } from "./pages/dashboard/OnboardingPage";
 import { OverviewPage } from "./pages/dashboard/OverviewPage";
 import LandingPage from "./pages/landing/LandingPage";
@@ -34,8 +33,8 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/login" element={<AuthPage initialMode="login" />} />
+        <Route path="/register" element={<AuthPage initialMode="signup" />} />
         <Route
           path="/onboarding"
           element={

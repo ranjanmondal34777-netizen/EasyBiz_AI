@@ -8,6 +8,10 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { extractErrorMessage, financeApi } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
+import {
+  getTabCache,
+  useDashboardCacheStore,
+} from "../../stores/dashboardCacheStore";
 import type {
   Account,
   Expense,
@@ -19,16 +23,26 @@ import { formatINR } from "../../utils/format";
 
 export function FinancePage() {
   const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
+  const initialCache = getTabCache(activeBusinessId, "finance");
 
   const [tab, setTab] = useState<"expenses" | "receivables" | "ledger">(
     "expenses"
   );
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
-  const [report, setReport] = useState<FinancialReportSummary | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>(
+    initialCache?.accounts ?? []
+  );
+  const [expenses, setExpenses] = useState<Expense[]>(
+    initialCache?.expenses ?? []
+  );
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(
+    initialCache?.journalEntries ?? []
+  );
+  const [report, setReport] = useState<FinancialReportSummary | null>(
+    initialCache?.report ?? null
+  );
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -43,7 +57,16 @@ export function FinancePage() {
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
-    setLoading(true);
+    const cached = getTabCache(activeBusinessId, "finance");
+    if (cached) {
+      setAccounts(cached.accounts);
+      setExpenses(cached.expenses);
+      setJournalEntries(cached.journalEntries);
+      setReport(cached.report);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [acctList, expList, jeList, summary] = await Promise.all([
@@ -56,6 +79,12 @@ export function FinancePage() {
       setExpenses(expList);
       setJournalEntries(jeList);
       setReport(summary);
+      setTabCache(activeBusinessId, "finance", {
+        accounts: acctList,
+        expenses: expList,
+        journalEntries: jeList,
+        report: summary,
+      });
 
       const defaultExp = acctList.find((a) => a.code === "5002");
       if (!expenseAccountId && defaultExp) {
@@ -66,7 +95,7 @@ export function FinancePage() {
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId, expenseAccountId]);
+  }, [activeBusinessId, expenseAccountId, setTabCache]);
 
   useEffect(() => {
     loadData();

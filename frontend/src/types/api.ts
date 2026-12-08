@@ -57,6 +57,13 @@ export interface CreateBusinessPayload {
   branch_address?: string;
 }
 
+export interface UpdateBusinessPayload {
+  name?: string;
+  business_type?: string;
+  gstin?: string | null;
+  address?: string | null;
+}
+
 // --- Phase 2: Catalog & Inventory ---
 export interface Category {
   id: string;

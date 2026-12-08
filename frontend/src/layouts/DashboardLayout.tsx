@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  Settings,
   ShieldCheck,
   ShoppingCart,
   Truck,
@@ -29,7 +30,8 @@ export type NavSection =
   | "customers"
   | "suppliers"
   | "ai-assistant"
-  | "approvals";
+  | "approvals"
+  | "settings";
 
 interface NavItem {
   id: NavSection;
@@ -48,6 +50,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "suppliers", label: "Suppliers & POs", icon: Truck },
   { id: "ai-assistant", label: "AI Assistant", shortLabel: "AI", icon: Bot },
   { id: "approvals", label: "Approvals", shortLabel: "Approvals", icon: ShieldCheck },
+  { id: "settings", label: "Store Settings", shortLabel: "Settings", icon: Settings },
 ];
 
 const MOBILE_DOCK_IDS: NavSection[] = [

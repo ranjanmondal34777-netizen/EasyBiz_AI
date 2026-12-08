@@ -16,6 +16,10 @@ import {
   procurementApi,
 } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
+import {
+  getTabCache,
+  useDashboardCacheStore,
+} from "../../stores/dashboardCacheStore";
 import type {
   Product,
   PurchaseOrder,
@@ -26,20 +30,30 @@ import { formatDateTimeIST, formatINR, formatQty } from "../../utils/format";
 
 export function SuppliersPage() {
   const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
+  const initialCache = getTabCache(activeBusinessId, "suppliers");
 
   const [tab, setTab] = useState<"suppliers" | "purchase_orders" | "pricing">(
     "suppliers"
   );
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
-  const [selectedSupplierId, setSelectedSupplierId] = useState("");
+  const [suppliers, setSuppliers] = useState<Supplier[]>(
+    initialCache?.suppliers ?? []
+  );
+  const [products, setProducts] = useState<Product[]>(
+    initialCache?.products ?? []
+  );
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(
+    initialCache?.purchaseOrders ?? []
+  );
+  const [selectedSupplierId, setSelectedSupplierId] = useState(
+    initialCache?.suppliers?.[0]?.id ?? ""
+  );
   const [supplierProducts, setSupplierProducts] = useState<SupplierProduct[]>(
     []
   );
 
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -68,7 +82,18 @@ export function SuppliersPage() {
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
-    setLoading(true);
+    const isDefaultView = !search.trim();
+    const cached = isDefaultView
+      ? getTabCache(activeBusinessId, "suppliers")
+      : undefined;
+    if (cached) {
+      setSuppliers(cached.suppliers);
+      setProducts(cached.products);
+      setPurchaseOrders(cached.purchaseOrders);
+      setLoading(false);
+    } else if (!cached && suppliers.length === 0) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [supList, prodList, poList] = await Promise.all([
@@ -79,6 +104,13 @@ export function SuppliersPage() {
       setSuppliers(supList);
       setProducts(prodList);
       setPurchaseOrders(poList);
+      if (isDefaultView) {
+        setTabCache(activeBusinessId, "suppliers", {
+          suppliers: supList,
+          products: prodList,
+          purchaseOrders: poList,
+        });
+      }
       if (!selectedSupplierId && supList.length > 0) {
         setSelectedSupplierId(supList[0].id);
       }
@@ -90,7 +122,7 @@ export function SuppliersPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId, search, selectedSupplierId, linkProductId]);
+  }, [activeBusinessId, search, selectedSupplierId, linkProductId, setTabCache]);
 
   useEffect(() => {
     loadData();

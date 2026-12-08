@@ -7,9 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.security import hash_password
 from app.core.tenant_context import TenantContext
-from app.models.agents import ApprovalActionType
+from app.models.agents import AgentApproval, ApprovalActionType, ApprovalStatus
 from app.models.billing import InvoicePaymentMethod, PricingMode
+from app.models.catalog import Product
 from app.models.membership import MembershipRole
+from app.models.parties import Supplier
 from app.models.sales import PaymentMethod
 from app.repositories.business_repo import BusinessRepository
 from app.repositories.inventory_repo import InventoryRepository
@@ -69,12 +71,95 @@ async def ensure_demo_store(
             request_id=request_id,
             ip_address=ip_address,
         )
+    else:
+        await _backfill_demo_approval_payloads(db, existing_businesses[0][0].id)
 
     return AuthResponse(
         user=UserResponse.model_validate(user),
         tokens=AuthService._issue_tokens(user.id),
         is_demo=True,
     )
+
+
+async def _backfill_demo_approval_payloads(
+    db: AsyncSession, business_id: uuid.UUID
+) -> None:
+    """Ensure pre-existing seeded PO approval payloads include supplier, product names, and totals."""
+    stmt = select(AgentApproval).where(
+        AgentApproval.business_id == business_id,
+        AgentApproval.action_type == ApprovalActionType.CREATE_PURCHASE_ORDER,
+        AgentApproval.status == ApprovalStatus.PENDING,
+    )
+    approvals = (await db.execute(stmt)).scalars().all()
+    changed = False
+
+    for appr in approvals:
+        payload = dict(appr.proposed_payload or {})
+        items = list(payload.get("items") or [])
+        needs_update = not payload.get("supplier_name") or not payload.get("estimated_total")
+        if not needs_update:
+            needs_update = any(
+                not it.get("product_name") or not it.get("line_total")
+                for it in items
+                if isinstance(it, dict)
+            )
+        if not needs_update:
+            continue
+
+        supplier_id = payload.get("supplier_id")
+        if supplier_id and not payload.get("supplier_name"):
+            try:
+                sup = (
+                    await db.execute(
+                        select(Supplier).where(Supplier.id == uuid.UUID(str(supplier_id)))
+                    )
+                ).scalar_one_or_none()
+                if sup is not None:
+                    payload["supplier_name"] = sup.name
+            except ValueError:
+                pass
+
+        subtotal = Decimal("0.00")
+        tax_total = Decimal("0.00")
+        enriched_items = []
+        for raw in items:
+            if not isinstance(raw, dict):
+                continue
+            item = dict(raw)
+            prod_id = item.get("product_id")
+            if prod_id and (not item.get("product_name") or not item.get("sku")):
+                try:
+                    prod = (
+                        await db.execute(
+                            select(Product).where(Product.id == uuid.UUID(str(prod_id)))
+                        )
+                    ).scalar_one_or_none()
+                    if prod is not None:
+                        item.setdefault("product_name", prod.name)
+                        item.setdefault("sku", prod.sku)
+                except ValueError:
+                    pass
+            qty = Decimal(str(item.get("quantity") or "0"))
+            unit_cost = Decimal(str(item.get("unit_cost") or "0"))
+            tax_rate = Decimal(str(item.get("tax_rate") or "0"))
+            line_sub = (qty * unit_cost).quantize(Decimal("0.01"))
+            line_tax = (line_sub * tax_rate / Decimal("100")).quantize(Decimal("0.01"))
+            line_tot = (line_sub + line_tax).quantize(Decimal("0.01"))
+            item.setdefault("unit", "kg")
+            item["line_total"] = str(line_tot)
+            subtotal += line_sub
+            tax_total += line_tax
+            enriched_items.append(item)
+
+        payload["items"] = enriched_items
+        payload["subtotal"] = str(subtotal.quantize(Decimal("0.01")))
+        payload["tax_amount"] = str(tax_total.quantize(Decimal("0.01")))
+        payload["estimated_total"] = str((subtotal + tax_total).quantize(Decimal("0.01")))
+        appr.proposed_payload = payload
+        changed = True
+
+    if changed:
+        await db.commit()
 
 
 async def _populate_demo_business(
@@ -449,20 +534,32 @@ async def _populate_demo_business(
         ),
         proposed_payload={
             "supplier_id": str(sup_gopal.id),
+            "supplier_name": sup_gopal.name,
             "warehouse_id": str(warehouse.id) if warehouse else None,
             "notes": "AI low-stock reorder proposal for Sharma Kirana & General Store",
+            "subtotal": "3836.00",
+            "tax_amount": "191.80",
+            "estimated_total": "4027.80",
             "items": [
                 {
                     "product_id": str(p_atta.id),
+                    "product_name": p_atta.name,
+                    "sku": p_atta.sku,
+                    "unit": "kg",
                     "quantity": "10.000",
                     "unit_cost": "218.00",
                     "tax_rate": "5.00",
+                    "line_total": "2289.00",
                 },
                 {
                     "product_id": str(p_toor.id),
+                    "product_name": p_toor.name,
+                    "sku": p_toor.sku,
+                    "unit": "kg",
                     "quantity": "12.000",
                     "unit_cost": "138.00",
                     "tax_rate": "5.00",
+                    "line_total": "1738.80",
                 },
             ],
         },

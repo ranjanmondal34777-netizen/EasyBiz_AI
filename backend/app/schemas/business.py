@@ -10,6 +10,17 @@ from app.models.membership import MembershipRole
 _GSTIN_PATTERN = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")
 
 
+def _validate_gstin_value(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    cleaned = v.strip().upper()
+    if not cleaned:
+        return None
+    if len(cleaned) != 15 or not _GSTIN_PATTERN.match(cleaned):
+        raise ValueError("GSTIN must be a valid 15-character Indian GSTIN")
+    return cleaned
+
+
 class BusinessCreateRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=180)
     business_type: str = Field(default="retail_grocery", min_length=2, max_length=64)
@@ -21,14 +32,19 @@ class BusinessCreateRequest(BaseModel):
     @field_validator("gstin", mode="before")
     @classmethod
     def normalize_and_validate_gstin(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            return None
-        cleaned = v.strip().upper()
-        if not cleaned:
-            return None
-        if len(cleaned) != 15 or not _GSTIN_PATTERN.match(cleaned):
-            raise ValueError("GSTIN must be a valid 15-character Indian GSTIN")
-        return cleaned
+        return _validate_gstin_value(v)
+
+
+class BusinessUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=180)
+    business_type: Optional[str] = Field(default=None, min_length=2, max_length=64)
+    gstin: Optional[str] = Field(default=None, max_length=15)
+    address: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("gstin", mode="before")
+    @classmethod
+    def normalize_and_validate_gstin(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_gstin_value(v)
 
 
 class BranchResponse(BaseModel):

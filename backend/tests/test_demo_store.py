@@ -112,6 +112,12 @@ async def test_api_health_and_isolated_demo_store_end_to_end(
     ).json()
     assert len(approvals) == 1
     assert approvals[0]["action_type"] == "create_purchase_order"
+    po_payload = approvals[0]["proposed_payload"]
+    assert po_payload["supplier_name"] == "Gopal Traders"
+    assert Decimal(po_payload["estimated_total"]) == Decimal("4027.80")
+    assert len(po_payload["items"]) == 2
+    assert po_payload["items"][0]["product_name"] == "Aashirvaad Atta - 5 kg"
+    assert Decimal(po_payload["items"][0]["line_total"]) > Decimal("0")
 
     # Approve the seeded AI PO proposal end-to-end
     approve_res = await client.post(
@@ -122,7 +128,34 @@ async def test_api_health_and_isolated_demo_store_end_to_end(
     assert approve_res.json()["status"] == "executed"
     assert approve_res.json()["executed_entity_type"] == "purchase_order"
 
-    # 5. Strict cross-tenant isolation in both directions (403 Forbidden)
+    # 5. Store Settings: Demo store is read-only (403); Real owner store can update (200)
+    demo_patch = await client.patch(
+        f"/api/v1/businesses/{demo_biz_id}",
+        headers=demo_headers,
+        json={"name": "Hacked Demo Store"},
+    )
+    assert demo_patch.status_code == 403
+
+    real_patch = await client.patch(
+        f"/api/v1/businesses/{real_biz_id}",
+        headers=real_headers,
+        json={"name": "Real Private Store Updated", "address": "Maharashtra (27)"},
+    )
+    assert real_patch.status_code == 200, real_patch.text
+    assert real_patch.json()["name"] == "Real Private Store Updated"
+    assert real_patch.json()["address"] == "Maharashtra (27)"
+
+    # 6. AI chat returns structured non-empty reply & low-stock insights
+    ai_res = await client.post(
+        "/api/v1/ai/chat",
+        headers=demo_headers,
+        json={"message": "Check low-stock items"},
+    )
+    assert ai_res.status_code == 200, ai_res.text
+    assert len(ai_res.json()["reply"].strip()) > 0
+    assert "inventory_agent" in ai_res.json()["agents_used"]
+
+    # 7. Strict cross-tenant isolation in both directions (403 Forbidden)
     assert (
         await client.get(
             "/api/v1/inventory/products",

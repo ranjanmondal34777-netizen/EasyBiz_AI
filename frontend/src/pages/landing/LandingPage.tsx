@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+
+import { warmupBackendHealth } from "../../utils/warmup";
 
 const LOGIN_URL = "/login";
 const SIGNUP_URL = "/register";
@@ -356,6 +358,10 @@ const TRUST_CONTENT: Record<
 
 export default function LandingPage() {
   const [trustModal, setTrustModal] = useState<TrustModalTopic>(null);
+
+  useEffect(() => {
+    warmupBackendHealth();
+  }, []);
 
   return (
     <div className="min-h-screen overflow-x-clip bg-[#24123A] font-['Plus_Jakarta_Sans',sans-serif] text-lg text-[#24123A]">

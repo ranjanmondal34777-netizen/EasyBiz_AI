@@ -15,20 +15,32 @@ import {
   inventoryApi,
 } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
+import {
+  getTabCache,
+  useDashboardCacheStore,
+} from "../../stores/dashboardCacheStore";
 import type { Category, Product, Unit, Warehouse } from "../../types/api";
 import { formatINR, formatQty } from "../../utils/format";
 
 export function InventoryPage() {
   const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
+  const initialCache = getTabCache(activeBusinessId, "inventory");
 
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [units, setUnits] = useState<Unit[]>([]);
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [products, setProducts] = useState<Product[]>(
+    initialCache?.products ?? []
+  );
+  const [categories, setCategories] = useState<Category[]>(
+    initialCache?.categories ?? []
+  );
+  const [units, setUnits] = useState<Unit[]>(initialCache?.units ?? []);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>(
+    initialCache?.warehouses ?? []
+  );
 
   const [search, setSearch] = useState("");
   const [lowStockOnly, setLowStockOnly] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
 
   // Add Product modal state
@@ -62,7 +74,21 @@ export function InventoryPage() {
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
-    setLoading(true);
+    const isDefaultView = !search.trim() && !lowStockOnly;
+    const cached = isDefaultView
+      ? getTabCache(activeBusinessId, "inventory")
+      : undefined;
+    if (cached) {
+      setProducts(cached.products);
+      setCategories(cached.categories);
+      setUnits(cached.units);
+      setWarehouses(cached.warehouses);
+      setLoading(false);
+    } else if (!isDefaultView && products.length === 0) {
+      setLoading(true);
+    } else if (!cached && products.length === 0) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [prods, cats, unitList, whList] = await Promise.all([
@@ -78,6 +104,14 @@ export function InventoryPage() {
       setCategories(cats);
       setUnits(unitList);
       setWarehouses(whList);
+      if (isDefaultView) {
+        setTabCache(activeBusinessId, "inventory", {
+          products: prods,
+          categories: cats,
+          units: unitList,
+          warehouses: whList,
+        });
+      }
       if (!prodUnitId && unitList.length > 0) {
         const pcs = unitList.find((u) => u.symbol === "pcs") ?? unitList[0];
         setProdUnitId(pcs.id);
@@ -90,7 +124,7 @@ export function InventoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId, search, lowStockOnly, prodUnitId, adjWarehouseId]);
+  }, [activeBusinessId, search, lowStockOnly, prodUnitId, adjWarehouseId, setTabCache]);
 
   useEffect(() => {
     loadData();

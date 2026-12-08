@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 from zoneinfo import ZoneInfo
@@ -5,7 +6,7 @@ from zoneinfo import ZoneInfo
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.llm import LLMAdapter
+from app.agents.llm import LLMAdapter, LLMRouterResult, LLMTextResult, LLMCallUsage, heuristic_route_agents
 from app.agents.prompts.system_prompts import (
     EXECUTIVE_SYNTHESIZER_SYSTEM_PROMPT,
     wrap_untrusted_block,
@@ -313,11 +314,24 @@ def build_agent_graph(
                 "error_message": None,
             }
 
-        route_res = await llm.route_intent(
-            user_message=state["user_message"],
-            permitted_agents=state["permitted_agents"],
-            conversation_history=state["conversation_history"],
-        )
+        try:
+            route_res = await asyncio.wait_for(
+                llm.route_intent(
+                    user_message=state["user_message"],
+                    permitted_agents=state["permitted_agents"],
+                    conversation_history=state["conversation_history"],
+                ),
+                timeout=10.0,
+            )
+        except Exception as exc:
+            route_res = LLMRouterResult(
+                agents=heuristic_route_agents(
+                    state["user_message"], state["permitted_agents"]
+                ),
+                reasoning="Heuristic fallback after router timeout or error.",
+                used_fallback=True,
+                error=f"{type(exc).__name__}: {exc}",
+            )
         usage_events = list(state.get("usage_events", []))
         if route_res.usage is not None and route_res.usage.total_tokens > 0:
             usage_events.append(
@@ -461,10 +475,26 @@ def build_agent_graph(
             "If a proposal was created (Purchase Order or Marketing Campaign), state clearly that it is Pending Human Approval and has NOT been executed yet."
         )
 
-        synth_res = await llm.synthesize(
-            system_prompt=EXECUTIVE_SYNTHESIZER_SYSTEM_PROMPT,
-            user_prompt=user_prompt,
-        )
+        try:
+            synth_res = await asyncio.wait_for(
+                llm.synthesize(
+                    system_prompt=EXECUTIVE_SYNTHESIZER_SYSTEM_PROMPT,
+                    user_prompt=user_prompt,
+                ),
+                timeout=12.0,
+            )
+        except Exception as exc:
+            provider_name, model_name = (
+                llm.active_provider_info()
+                if hasattr(llm, "active_provider_info")
+                else ("gemini", "fallback")
+            )
+            synth_res = LLMTextResult(
+                text="",
+                usage=LLMCallUsage(provider=provider_name, model_name=model_name),
+                used_fallback=True,
+                error=f"{type(exc).__name__}: {exc}",
+            )
 
         usage_events = list(state.get("usage_events", []))
         if synth_res.usage.total_tokens > 0:

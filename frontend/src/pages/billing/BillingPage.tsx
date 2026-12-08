@@ -17,6 +17,10 @@ import {
   partiesApi,
 } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
+import {
+  getTabCache,
+  useDashboardCacheStore,
+} from "../../stores/dashboardCacheStore";
 import type {
   Customer,
   Invoice,
@@ -49,16 +53,25 @@ interface DraftLine {
 
 export function BillingPage() {
   const { activeBusinessId, businesses } = useAuthStore();
+  const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
+  const initialCache = getTabCache(activeBusinessId, "billing");
+
   const activeBusiness = businesses.find((b) => b.id === activeBusinessId);
   const businessStateCode =
     activeBusiness?.gstin && activeBusiness.gstin.length >= 2
       ? activeBusiness.gstin.slice(0, 2)
       : "27";
 
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [invoices, setInvoices] = useState<Invoice[]>(
+    initialCache?.invoices ?? []
+  );
+  const [customers, setCustomers] = useState<Customer[]>(
+    initialCache?.customers ?? []
+  );
+  const [products, setProducts] = useState<Product[]>(
+    initialCache?.products ?? []
+  );
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -97,7 +110,15 @@ export function BillingPage() {
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
-    setLoading(true);
+    const cached = getTabCache(activeBusinessId, "billing");
+    if (cached) {
+      setInvoices(cached.invoices);
+      setCustomers(cached.customers);
+      setProducts(cached.products);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [invList, custList, prodList] = await Promise.all([
@@ -108,12 +129,17 @@ export function BillingPage() {
       setInvoices(invList);
       setCustomers(custList);
       setProducts(prodList);
+      setTabCache(activeBusinessId, "billing", {
+        invoices: invList,
+        customers: custList,
+        products: prodList,
+      });
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId]);
+  }, [activeBusinessId, setTabCache]);
 
   useEffect(() => {
     loadData();

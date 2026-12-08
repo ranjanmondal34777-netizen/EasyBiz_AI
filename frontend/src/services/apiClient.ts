@@ -44,6 +44,7 @@ import type {
   SupplierProduct,
   TokenPair,
   Unit,
+  UpdateBusinessPayload,
   Warehouse,
 } from "../types/api";
 
@@ -158,10 +159,7 @@ export function extractErrorMessage(err: unknown): string {
   return "An unexpected error occurred";
 }
 
-export function warmupBackendHealth(): void {
-  const healthUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, "") + "/api/health";
-  fetch(healthUrl, { method: "GET" }).catch(() => undefined);
-}
+export { warmupBackendHealth } from "../utils/warmup";
 
 export const authApi = {
   register: async (payload: {
@@ -182,8 +180,18 @@ export const authApi = {
     return res.data;
   },
 
-  demoLogin: async (): Promise<AuthResponse> => {
-    const res = await apiClient.post<AuthResponse>("/auth/demo-login");
+  demoLogin: async (options?: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+  }): Promise<AuthResponse> => {
+    const res = await apiClient.post<AuthResponse>(
+      "/auth/demo-login",
+      {},
+      {
+        timeout: options?.timeoutMs ?? 45000,
+        signal: options?.signal,
+      }
+    );
     return res.data;
   },
 };
@@ -201,6 +209,17 @@ export const businessApi = {
 
   getDetail: async (businessId: string): Promise<BusinessDetail> => {
     const res = await apiClient.get<BusinessDetail>(`/businesses/${businessId}`);
+    return res.data;
+  },
+
+  update: async (
+    businessId: string,
+    payload: UpdateBusinessPayload
+  ): Promise<BusinessDetail> => {
+    const res = await apiClient.patch<BusinessDetail>(
+      `/businesses/${businessId}`,
+      payload
+    );
     return res.data;
   },
 };
@@ -473,11 +492,17 @@ export const aiApi = {
     const res = await apiClient.get<AIStatusResponse>("/ai/status");
     return res.data;
   },
-  chat: async (payload: {
-    message: string;
-    conversation_id?: string;
-  }): Promise<AIChatResponse> => {
-    const res = await apiClient.post<AIChatResponse>("/ai/chat", payload);
+  chat: async (
+    payload: {
+      message: string;
+      conversation_id?: string;
+    },
+    options?: { signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<AIChatResponse> => {
+    const res = await apiClient.post<AIChatResponse>("/ai/chat", payload, {
+      timeout: options?.timeoutMs ?? 30000,
+      signal: options?.signal,
+    });
     return res.data;
   },
   listAgents: async (): Promise<AgentDefinition[]> => {
@@ -494,11 +519,16 @@ export const aiApi = {
       | "daily-report"
       | "customer-retention"
       | "profit-decline",
-    params?: Record<string, unknown>
+    params?: Record<string, unknown>,
+    options?: { signal?: AbortSignal; timeoutMs?: number }
   ): Promise<AIChatResponse> => {
     const res = await apiClient.post<AIChatResponse>(
       `/ai/workflows/${workflow}`,
-      params ?? {}
+      params ?? {},
+      {
+        timeout: options?.timeoutMs ?? 30000,
+        signal: options?.signal,
+      }
     );
     return res.data;
   },

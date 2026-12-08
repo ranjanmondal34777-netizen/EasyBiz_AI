@@ -11,6 +11,7 @@ from app.schemas.business import (
     BusinessCreateRequest,
     BusinessDetailResponse,
     BusinessSummaryResponse,
+    BusinessUpdateRequest,
 )
 from app.services.business_service import BusinessService
 
@@ -56,3 +57,23 @@ async def get_business(
 ) -> BusinessDetailResponse:
     service = BusinessService(db)
     return await service.get_business_detail(tenant, business_id)
+
+
+@router.patch("/{business_id}", response_model=BusinessDetailResponse)
+async def update_business(
+    business_id: uuid.UUID,
+    payload: BusinessUpdateRequest,
+    request: Request,
+    tenant: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_db),
+) -> BusinessDetailResponse:
+    request_id = getattr(request.state, "request_id", None)
+    ip_address = request.client.host if request.client else None
+    service = BusinessService(db)
+    return await service.update_business(
+        tenant,
+        business_id,
+        payload,
+        request_id=request_id,
+        ip_address=ip_address,
+    )

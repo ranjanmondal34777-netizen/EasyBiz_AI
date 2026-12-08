@@ -3,18 +3,26 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { extractErrorMessage, partiesApi } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
+import {
+  getTabCache,
+  useDashboardCacheStore,
+} from "../../stores/dashboardCacheStore";
 import type { Customer, CustomerDetail } from "../../types/api";
 import { formatDateTimeIST, formatINR } from "../../utils/format";
 
 export function CustomersPage() {
   const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
+  const initialCache = getTabCache(activeBusinessId, "customers");
 
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>(
+    initialCache?.customers ?? []
+  );
   const [selectedDetail, setSelectedDetail] = useState<CustomerDetail | null>(
     null
   );
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
 
   // Add Customer modal
@@ -28,17 +36,29 @@ export function CustomersPage() {
 
   const loadCustomers = useCallback(async () => {
     if (!activeBusinessId) return;
-    setLoading(true);
+    const isDefaultView = !search.trim();
+    const cached = isDefaultView
+      ? getTabCache(activeBusinessId, "customers")
+      : undefined;
+    if (cached) {
+      setCustomers(cached.customers);
+      setLoading(false);
+    } else if (!cached && customers.length === 0) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const list = await partiesApi.listCustomers(search.trim() || undefined);
       setCustomers(list);
+      if (isDefaultView) {
+        setTabCache(activeBusinessId, "customers", { customers: list });
+      }
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId, search]);
+  }, [activeBusinessId, search, setTabCache]);
 
   useEffect(() => {
     loadCustomers();

@@ -74,15 +74,31 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
   const handleDemoLogin = async () => {
     setError(null);
     setDemoLoading(true);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 45000);
     try {
-      const auth = await authApi.demoLogin();
-      setSession(auth.user, auth.tokens);
+      const auth = await authApi.demoLogin({
+        signal: controller.signal,
+        timeoutMs: 45000,
+      });
+      setSession(auth.user, auth.tokens, auth.is_demo ?? true);
       const businesses = await businessApi.list();
       setBusinesses(businesses);
       navigate("/dashboard");
     } catch (err: unknown) {
-      setError(extractErrorMessage(err));
+      const isTimeout =
+        controller.signal.aborted ||
+        (err instanceof Error &&
+          (err.name === "CanceledError" ||
+            err.name === "AbortError" ||
+            err.message.toLowerCase().includes("timeout")));
+      setError(
+        isTimeout
+          ? "Live Demo server is still waking up from cold start (45s timeout). Please wait a few seconds and click Try Live Demo Store again."
+          : extractErrorMessage(err)
+      );
     } finally {
+      window.clearTimeout(timeoutId);
       setDemoLoading(false);
     }
   };
@@ -546,7 +562,7 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
                   <Store className="h-4 w-4" />
                   <span>
                     {demoLoading
-                      ? "Opening Demo Store..."
+                      ? "Waking Demo Store (up to 45s)..."
                       : "Try Live Demo Store (1-Click)"}
                   </span>
                 </button>

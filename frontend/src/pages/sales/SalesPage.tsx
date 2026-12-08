@@ -16,6 +16,10 @@ import {
   salesApi,
 } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
+import {
+  getTabCache,
+  useDashboardCacheStore,
+} from "../../stores/dashboardCacheStore";
 import type {
   Customer,
   PaymentMethod,
@@ -32,13 +36,22 @@ interface CartLine {
 
 export function SalesPage() {
   const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
+  const initialCache = getTabCache(activeBusinessId, "sales");
+  const initialCatalog = inventoryApi.getCachedProducts();
 
   const [tab, setTab] = useState<"pos" | "history">("pos");
-  const [products, setProducts] = useState<Product[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [sales, setSales] = useState<Sale[]>([]);
+  const [products, setProducts] = useState<Product[]>(
+    initialCache?.products ?? initialCatalog ?? []
+  );
+  const [customers, setCustomers] = useState<Customer[]>(
+    initialCache?.customers ?? []
+  );
+  const [sales, setSales] = useState<Sale[]>(initialCache?.sales ?? []);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    !(initialCache || (initialCatalog && initialCatalog.length > 0))
+  );
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -57,9 +70,15 @@ export function SalesPage() {
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
-    const cached = inventoryApi.getCachedProducts();
-    if (cached && cached.length > 0) {
-      setProducts(cached);
+    const cachedTab = getTabCache(activeBusinessId, "sales");
+    const cachedCatalog = inventoryApi.getCachedProducts();
+    if (cachedTab) {
+      setProducts(cachedTab.products);
+      setCustomers(cachedTab.customers);
+      setSales(cachedTab.sales);
+      setLoading(false);
+    } else if (cachedCatalog && cachedCatalog.length > 0) {
+      setProducts(cachedCatalog);
       setLoading(false);
     } else {
       setLoading(true);
@@ -74,12 +93,17 @@ export function SalesPage() {
       setProducts(prods);
       setCustomers(custs);
       setSales(saleList);
+      setTabCache(activeBusinessId, "sales", {
+        products: prods,
+        customers: custs,
+        sales: saleList,
+      });
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId]);
+  }, [activeBusinessId, setTabCache]);
 
   useEffect(() => {
     loadData();

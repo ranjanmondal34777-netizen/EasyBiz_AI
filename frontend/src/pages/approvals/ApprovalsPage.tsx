@@ -10,6 +10,10 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { approvalsApi, extractErrorMessage } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
+import {
+  getTabCache,
+  useDashboardCacheStore,
+} from "../../stores/dashboardCacheStore";
 import type { AgentApproval, NotificationEvent } from "../../types/api";
 import { formatDateTimeIST, formatINR } from "../../utils/format";
 
@@ -19,14 +23,21 @@ interface ApprovalsPageProps {
 
 export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
   const { activeBusinessId, businesses } = useAuthStore();
+  const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
+  const initialCache = getTabCache(activeBusinessId, "approvals");
+
   const activeBiz = businesses.find((b) => b.id === activeBusinessId);
   const canReview =
     activeBiz?.role === "owner" || activeBiz?.role === "manager";
 
   const [tab, setTab] = useState<"pending" | "history">("pending");
-  const [approvals, setApprovals] = useState<AgentApproval[]>([]);
-  const [notifications, setNotifications] = useState<NotificationEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [approvals, setApprovals] = useState<AgentApproval[]>(
+    initialCache?.approvals ?? []
+  );
+  const [notifications, setNotifications] = useState<NotificationEvent[]>(
+    initialCache?.notifications ?? []
+  );
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -37,7 +48,14 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
-    setLoading(true);
+    const cached = getTabCache(activeBusinessId, "approvals");
+    if (cached) {
+      setApprovals(cached.approvals);
+      setNotifications(cached.notifications);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [allApprovals, logs] = await Promise.all([
@@ -46,12 +64,16 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
       ]);
       setApprovals(allApprovals);
       setNotifications(logs);
+      setTabCache(activeBusinessId, "approvals", {
+        approvals: allApprovals,
+        notifications: logs,
+      });
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId]);
+  }, [activeBusinessId, setTabCache]);
 
   useEffect(() => {
     loadData();
@@ -104,17 +126,62 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
     const p = approval.proposed_payload as Record<string, unknown>;
     if (approval.action_type === "create_purchase_order") {
       const items = (p.items as Array<Record<string, unknown>> | undefined) ?? [];
+      const supplierObj = p.supplier as Record<string, unknown> | undefined;
+      const supplierName = String(
+        p.supplier_name ??
+          p.supplierName ??
+          supplierObj?.name ??
+          p.vendor_name ??
+          "—"
+      );
+
+      const resolvedItems = items.map((it) => {
+        const qty = Number(it.quantity ?? it.qty ?? 0);
+        const unitCost = Number(it.unit_cost ?? it.unitCost ?? it.cost ?? 0);
+        const rawLineTotal = Number(it.line_total ?? it.lineTotal ?? 0);
+        const lineTotal =
+          Number.isFinite(rawLineTotal) && rawLineTotal > 0
+            ? rawLineTotal
+            : (Number.isFinite(qty) ? qty : 0) *
+              (Number.isFinite(unitCost) ? unitCost : 0);
+        const productName = String(
+          it.product_name ??
+            it.productName ??
+            it.name ??
+            it.sku ??
+            "Unnamed SKU"
+        );
+        return {
+          productName,
+          sku: it.sku ? String(it.sku) : null,
+          quantity: Number.isFinite(qty) ? qty : 0,
+          unit: String(it.unit ?? ""),
+          unitCost: Number.isFinite(unitCost) ? unitCost : 0,
+          lineTotal,
+        };
+      });
+
+      const computedEstimatedTotal = resolvedItems.reduce(
+        (sum, row) => sum + row.lineTotal,
+        0
+      );
+      const rawEstimated = Number(p.estimated_total ?? p.estimatedTotal ?? 0);
+      const estimatedTotal =
+        Number.isFinite(rawEstimated) && rawEstimated > 0
+          ? rawEstimated
+          : computedEstimatedTotal;
+
       return (
         <div className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
           <div className="flex flex-wrap justify-between gap-2">
             <span className="font-semibold text-slate-800">
-              Supplier: {String(p.supplier_name ?? "—")}
+              Supplier: {supplierName}
             </span>
             <span className="font-bold text-brand-700">
-              Estimated Total: {formatINR(String(p.estimated_total ?? 0))}
+              Estimated Total: {formatINR(estimatedTotal)}
             </span>
           </div>
-          {items.length > 0 && (
+          {resolvedItems.length > 0 && (
             <div className="overflow-x-auto">
               <table className="min-w-full text-left text-[11px]">
                 <thead className="text-slate-500">
@@ -126,19 +193,24 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/70">
-                  {items.map((it, idx) => (
+                  {resolvedItems.map((it, idx) => (
                     <tr key={idx}>
                       <td className="py-1 pr-3 font-medium text-slate-800">
-                        {String(it.product_name ?? it.sku ?? "Item")}
+                        <span>{it.productName}</span>
+                        {it.sku && it.sku !== it.productName && (
+                          <span className="ml-1.5 text-[10px] text-slate-400">
+                            ({it.sku})
+                          </span>
+                        )}
                       </td>
-                      <td className="py-1 pr-3 text-right">
-                        {String(it.quantity ?? 0)} {String(it.unit ?? "")}
+                      <td className="py-1 pr-3 text-right tabular-nums">
+                        {it.quantity} {it.unit}
                       </td>
-                      <td className="py-1 pr-3 text-right">
-                        {formatINR(String(it.unit_cost ?? 0))}
+                      <td className="py-1 pr-3 text-right tabular-nums">
+                        {formatINR(it.unitCost)}
                       </td>
-                      <td className="py-1 text-right font-semibold">
-                        {formatINR(String(it.line_total ?? 0))}
+                      <td className="py-1 text-right font-semibold tabular-nums">
+                        {formatINR(it.lineTotal)}
                       </td>
                     </tr>
                   ))}

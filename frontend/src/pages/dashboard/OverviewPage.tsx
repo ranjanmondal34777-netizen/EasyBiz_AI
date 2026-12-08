@@ -21,6 +21,10 @@ import {
   salesApi,
 } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
+import {
+  getTabCache,
+  useDashboardCacheStore,
+} from "../../stores/dashboardCacheStore";
 import type {
   BusinessDetail,
   FinancialReportSummary,
@@ -63,6 +67,11 @@ const SuppliersPage = lazy(() =>
     default: m.SuppliersPage,
   }))
 );
+const StoreSettingsPage = lazy(() =>
+  import("../settings/StoreSettingsPage").then((m) => ({
+    default: m.StoreSettingsPage,
+  }))
+);
 
 function SectionSkeleton() {
   return (
@@ -93,16 +102,29 @@ export function OverviewPage({
   initialSection?: NavSection;
 }) {
   const { activeBusinessId, setBusinesses } = useAuthStore();
+  const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
+  const initialOverview = getTabCache(activeBusinessId, "overview");
+
   const [activeSection, setActiveSection] = useState<NavSection>(initialSection);
-  const [business, setBusiness] = useState<BusinessDetail | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [recentSales, setRecentSales] = useState<Sale[]>([]);
-  const [report, setReport] = useState<FinancialReportSummary | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [business, setBusiness] = useState<BusinessDetail | null>(
+    initialOverview?.business ?? null
+  );
+  const [products, setProducts] = useState<Product[]>(
+    initialOverview?.products ?? []
+  );
+  const [recentSales, setRecentSales] = useState<Sale[]>(
+    initialOverview?.recentSales ?? []
+  );
+  const [report, setReport] = useState<FinancialReportSummary | null>(
+    initialOverview?.report ?? null
+  );
+  const [loading, setLoading] = useState(!initialOverview);
   const [error, setError] = useState<string | null>(null);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [queuedAiPrompt, setQueuedAiPrompt] = useState<string | null>(null);
-  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(
+    initialOverview?.pendingApprovalsCount ?? 0
+  );
 
   const refreshPendingApprovals = useCallback(async () => {
     if (!activeBusinessId) {
@@ -141,9 +163,18 @@ export function OverviewPage({
     if (!activeBusinessId || activeSection !== "overview") {
       return;
     }
+    const cached = getTabCache(activeBusinessId, "overview");
+    if (cached) {
+      setBusiness(cached.business);
+      setProducts(cached.products);
+      setRecentSales(cached.recentSales);
+      setReport(cached.report);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     let cancelled = false;
     async function loadOverview() {
-      setLoading(true);
       setError(null);
       try {
         const [detail, prods, sales, summary] = await Promise.all([
@@ -157,6 +188,12 @@ export function OverviewPage({
           setProducts(prods);
           setRecentSales(sales);
           setReport(summary);
+          setTabCache(activeBusinessId!, "overview", {
+            business: detail,
+            products: prods,
+            recentSales: sales,
+            report: summary,
+          });
         }
       } catch (err) {
         if (!cancelled) setError(extractErrorMessage(err));
@@ -168,7 +205,7 @@ export function OverviewPage({
     return () => {
       cancelled = true;
     };
-  }, [activeBusinessId, activeSection]);
+  }, [activeBusinessId, activeSection, setTabCache]);
 
   const kpis = useMemo(() => {
     const now = new Date();
@@ -262,6 +299,13 @@ export function OverviewPage({
       return (
         <Suspense fallback={<SectionSkeleton />}>
           <ApprovalsPage onApprovalsChanged={refreshPendingApprovals} />
+        </Suspense>
+      );
+    }
+    if (activeSection === "settings") {
+      return (
+        <Suspense fallback={<SectionSkeleton />}>
+          <StoreSettingsPage />
         </Suspense>
       );
     }

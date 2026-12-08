@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import type { BusinessSummary, TokenPair, User } from "../types/api";
+import { useDashboardCacheStore } from "./dashboardCacheStore";
 
 interface AuthState {
   user: User | null;
@@ -9,7 +10,8 @@ interface AuthState {
   refreshToken: string | null;
   businesses: BusinessSummary[];
   activeBusinessId: string | null;
-  setSession: (user: User, tokens: TokenPair) => void;
+  isDemo: boolean;
+  setSession: (user: User, tokens: TokenPair, isDemo?: boolean) => void;
   setTokens: (tokens: TokenPair) => void;
   setBusinesses: (businesses: BusinessSummary[]) => void;
   setActiveBusinessId: (businessId: string | null) => void;
@@ -24,12 +26,14 @@ export const useAuthStore = create<AuthState>()(
       refreshToken: null,
       businesses: [],
       activeBusinessId: null,
+      isDemo: false,
 
-      setSession: (user, tokens) =>
+      setSession: (user, tokens, isDemo = false) =>
         set({
           user,
           accessToken: tokens.access_token,
           refreshToken: tokens.refresh_token,
+          isDemo: Boolean(isDemo || user.email.toLowerCase() === "demo@easybiz.in"),
         }),
 
       setTokens: (tokens) =>
@@ -51,14 +55,17 @@ export const useAuthStore = create<AuthState>()(
 
       setActiveBusinessId: (businessId) => set({ activeBusinessId: businessId }),
 
-      logout: () =>
+      logout: () => {
+        useDashboardCacheStore.getState().clearBusinessCache();
         set({
           user: null,
           accessToken: null,
           refreshToken: null,
           businesses: [],
           activeBusinessId: null,
-        }),
+          isDemo: false,
+        });
+      },
     }),
     {
       name: "easybiz-auth-storage",

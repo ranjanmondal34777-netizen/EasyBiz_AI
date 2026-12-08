@@ -5,13 +5,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.tenant_context import TenantContext
+from app.models.membership import MembershipRole
 from app.repositories.audit_repo import AuditRepository
 from app.repositories.business_repo import BusinessRepository
+from app.repositories.user_repo import UserRepository
 from app.schemas.business import (
     BranchResponse,
     BusinessCreateRequest,
     BusinessDetailResponse,
     BusinessSummaryResponse,
+    BusinessUpdateRequest,
 )
 
 
@@ -107,6 +110,62 @@ class BusinessService:
         business = await self.businesses.get_for_tenant(tenant)
         if business is None:
             raise NotFoundError("Business not found")
+
+        return BusinessDetailResponse(
+            id=business.id,
+            name=business.name,
+            business_type=business.business_type,
+            gstin=business.gstin,
+            address=business.address,
+            currency=business.currency,
+            timezone=business.timezone,
+            role=tenant.role,
+            is_active=business.is_active,
+            created_at=business.created_at,
+            branches=[BranchResponse.model_validate(b) for b in business.branches],
+        )
+
+    async def update_business(
+        self,
+        tenant: TenantContext,
+        business_id: uuid.UUID,
+        payload: BusinessUpdateRequest,
+        *,
+        request_id: Optional[str] = None,
+        ip_address: Optional[str] = None,
+    ) -> BusinessDetailResponse:
+        if business_id != tenant.business_id:
+            raise ForbiddenError(
+                "Requested business_id does not match active X-Business-ID context"
+            )
+        if tenant.role != MembershipRole.OWNER:
+            raise ForbiddenError("Only business owners can update store settings")
+
+        user = await UserRepository(self.db).get_by_id(tenant.user_id)
+        if user is not None and user.email.lower() == "demo@easybiz.in":
+            raise ForbiddenError("Demo store settings are read-only")
+
+        business = await self.businesses.get_for_tenant(tenant)
+        if business is None:
+            raise NotFoundError("Business not found")
+
+        updates = payload.model_dump(exclude_unset=True)
+        for field, value in updates.items():
+            setattr(business, field, value)
+
+        await self.audit.append(
+            action="business.updated",
+            entity_type="business",
+            entity_id=str(business.id),
+            business_id=business.id,
+            user_id=tenant.user_id,
+            details={"updated_fields": sorted(updates.keys())},
+            request_id=request_id,
+            ip_address=ip_address,
+        )
+
+        await self.db.commit()
+        await self.db.refresh(business)
 
         return BusinessDetailResponse(
             id=business.id,

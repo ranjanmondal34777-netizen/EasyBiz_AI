@@ -2,11 +2,13 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import uuid
 
+from zoneinfo import ZoneInfo
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.agents.graph import build_agent_graph
+from app.agents.graph import _build_deterministic_fallback_reply, build_agent_graph
 from app.agents.llm import LLMAdapter, ProviderLLMAdapter
 from app.agents.tools import build_default_tool_registry
 from app.agents.tools.base import AgentToolRegistry
@@ -287,7 +289,24 @@ class AgentOrchestrator:
             )
 
         run.selected_agents = final_state.get("selected_agents", [])
-        run.final_response = final_state.get("final_response", "")
+        final_reply = (final_state.get("final_response") or "").strip()
+        if not final_reply:
+            freshness_ist = datetime.now(timezone.utc).astimezone(
+                ZoneInfo("Asia/Kolkata")
+            ).strftime("%d %b %Y, %I:%M %p IST")
+            final_reply = _build_deterministic_fallback_reply(
+                agent_outputs=final_state.get("agent_outputs", {}),
+                freshness_ist=freshness_ist,
+                reason=final_state.get("error_message") or "structured summary fallback",
+            )
+        if created_approvals and "approval" not in final_reply.lower():
+            final_reply = (
+                f"{final_reply}\n\n"
+                f"**Pending Approval Queued:** {len(created_approvals)} action proposal(s) "
+                f"awaiting your confirmation in **Approvals**."
+            )
+
+        run.final_response = final_reply
         run.cards = final_state.get("cards", [])
         run.error_message = final_state.get("error_message")
         run.status = AgentRunStatus.COMPLETED

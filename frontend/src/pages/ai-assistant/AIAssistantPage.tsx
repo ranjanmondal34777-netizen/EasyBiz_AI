@@ -136,14 +136,19 @@ export function AIAssistantPage({
     loadStatus();
   }, [activeBusinessId, loadStatus]);
 
-  const appendAssistantTurn = (res: AIChatResponse) => {
+  const appendAssistantTurn = useCallback((res: AIChatResponse) => {
     setConversationId(res.conversation_id);
+    const replyText =
+      (res.reply || "").trim() ||
+      (res.approvals_created && res.approvals_created.length > 0
+        ? `Queued ${res.approvals_created.length} pending proposal(s) for review in Approvals.`
+        : "Completed analysis.");
     setTurns((prev) => [
       ...prev,
       {
         id: res.run_id,
         role: "assistant",
-        content: res.reply,
+        content: replyText,
         runId: res.run_id,
         agentsUsed: res.agents_used,
         cards: res.cards,
@@ -155,7 +160,7 @@ export function AIAssistantPage({
     if (res.approvals_created && res.approvals_created.length > 0) {
       onApprovalChanged?.();
     }
-  };
+  }, [onApprovalChanged]);
 
   const sendMessage = useCallback(async (text: string) => {
     const trimmed = text.trim();
@@ -169,18 +174,35 @@ export function AIAssistantPage({
     ]);
     setInput("");
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30000);
     try {
-      const res = await aiApi.chat({
-        message: trimmed,
-        conversation_id: conversationId,
-      });
+      const res = await aiApi.chat(
+        {
+          message: trimmed,
+          conversation_id: conversationId,
+        },
+        { signal: controller.signal, timeoutMs: 30000 }
+      );
       appendAssistantTurn(res);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      const isTimeout =
+        controller.signal.aborted ||
+        (err instanceof Error &&
+          (err.name === "CanceledError" ||
+            err.name === "AbortError" ||
+            err.message.toLowerCase().includes("timeout")));
+      setError(
+        isTimeout
+          ? "AI Assistant took longer than 30 seconds to respond. Check Approvals in case a draft was queued, or try again."
+          : extractErrorMessage(err)
+      );
+      onApprovalChanged?.();
     } finally {
+      window.clearTimeout(timeoutId);
       setSending(false);
     }
-  }, [conversationId, sending]);
+  }, [appendAssistantTurn, conversationId, onApprovalChanged, sending]);
 
   useEffect(() => {
     if (initialPrompt && initialPrompt.trim() && !sending) {
@@ -201,12 +223,29 @@ export function AIAssistantPage({
       ...prev,
       { id: `wf-${Date.now()}`, role: "user", content: `Run workflow: ${label}` },
     ]);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30000);
     try {
-      const res = await aiApi.runWorkflow(wfId);
+      const res = await aiApi.runWorkflow(wfId, undefined, {
+        signal: controller.signal,
+        timeoutMs: 30000,
+      });
       appendAssistantTurn(res);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      const isTimeout =
+        controller.signal.aborted ||
+        (err instanceof Error &&
+          (err.name === "CanceledError" ||
+            err.name === "AbortError" ||
+            err.message.toLowerCase().includes("timeout")));
+      setError(
+        isTimeout
+          ? "Workflow timed out after 30 seconds. Check Approvals in case a proposal was queued, or retry."
+          : extractErrorMessage(err)
+      );
+      onApprovalChanged?.();
     } finally {
+      window.clearTimeout(timeoutId);
       setSending(false);
     }
   };
@@ -396,6 +435,23 @@ export function AIAssistantPage({
                   <div className="space-y-1 text-slate-800">
                     {renderFormattedReply(turn.content)}
                   </div>
+
+                  {onOpenApprovals &&
+                    (turn.approvals?.length ||
+                      /pending approval|awaiting.*approval|approvals/i.test(
+                        turn.content
+                      )) && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={onOpenApprovals}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#24123A] px-3 py-1.5 text-xs font-bold text-[#FFD76A] transition hover:bg-[#3A2159]"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Open Approvals Queue →
+                        </button>
+                      </div>
+                    )}
 
                   {/* Inline Approval Cards */}
                   {turn.approvals && turn.approvals.length > 0 && (

@@ -1,11 +1,12 @@
 import {
   AlertTriangle,
+  Bot,
   FileText,
   IndianRupee,
   Package,
   ShoppingCart,
-  Sparkles,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -25,6 +26,7 @@ import type {
   Sale,
 } from "../../types/api";
 import { formatDateTimeIST, formatINR } from "../../utils/format";
+import { AIAssistantPage } from "../ai-assistant/AIAssistantPage";
 import { BillingPage } from "../billing/BillingPage";
 import { CustomersPage } from "../customers/CustomersPage";
 import { FinancePage } from "../finance/FinancePage";
@@ -47,6 +49,7 @@ export function OverviewPage() {
   const [report, setReport] = useState<FinancialReportSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,30 +125,7 @@ export function OverviewPage() {
     if (activeSection === "customers") return <CustomersPage />;
     if (activeSection === "suppliers") return <SuppliersPage />;
 
-    if (activeSection === "ai-assistant") {
-      return (
-        <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-brand-600">
-            <Sparkles className="h-4 w-4" />
-            Phase 4 Roadmap
-          </div>
-          <h2 className="mt-2 text-xl font-bold text-slate-900">
-            AI Assistant &amp; Agent Approvals
-          </h2>
-          <p className="mt-2 text-sm text-slate-600">
-            Natural-language business queries, LangGraph multi-agent
-            orchestration, and human-in-the-loop approvals.
-          </p>
-          <button
-            type="button"
-            onClick={() => setActiveSection("overview")}
-            className="mt-6 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
-          >
-            Back to Overview
-          </button>
-        </div>
-      );
-    }
+    if (activeSection === "ai-assistant") return <AIAssistantPage />;
 
     return (
       <div className="space-y-6">
@@ -163,6 +143,14 @@ export function OverviewPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setAiDrawerOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100"
+            >
+              <Bot className="h-4 w-4" />
+              Ask AI
+            </button>
             <button
               type="button"
               onClick={() => setActiveSection("billing")}
@@ -364,6 +352,26 @@ export function OverviewPage() {
       onSelectSection={setActiveSection}
     >
       {renderContent()}
+
+      {aiDrawerOpen && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/40">
+          <div className="flex h-full w-full max-w-xl flex-col bg-slate-50 p-4 shadow-2xl sm:p-5">
+            <div className="mb-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setAiDrawerOpen(false)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+                Close
+              </button>
+            </div>
+            <div className="min-h-0 flex-1">
+              <AIAssistantPage compact />
+            </div>
+          </div>
+        </div>
+      )}
     </DashboardLayout>
   );
 }

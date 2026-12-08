@@ -74,6 +74,44 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     )
 
     async with session_factory() as session:
+        from app.models.agents import AgentDefinition
+
+        for slug, name, desc, roles in (
+            (
+                "executive_agent",
+                "Executive Agent",
+                "Routes and synthesizes business requests.",
+                ["owner", "manager", "cashier", "accountant"],
+            ),
+            (
+                "inventory_agent",
+                "Inventory Agent",
+                "Analyzes stock balances and movements.",
+                ["owner", "manager", "cashier"],
+            ),
+            (
+                "finance_agent",
+                "Finance Agent",
+                "Analyzes P&L, receivables, and GST.",
+                ["owner", "manager", "accountant"],
+            ),
+            (
+                "sales_agent",
+                "Sales Agent",
+                "Analyzes sales trends and top products.",
+                ["owner", "manager", "cashier", "accountant"],
+            ),
+        ):
+            session.add(
+                AgentDefinition(
+                    slug=slug,
+                    name=name,
+                    description=desc,
+                    allowed_roles=roles,
+                    is_active=True,
+                )
+            )
+        await session.commit()
         yield session
 
     async with engine.begin() as conn:

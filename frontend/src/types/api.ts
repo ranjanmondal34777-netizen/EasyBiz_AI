@@ -492,3 +492,91 @@ export interface FinancialReportSummary {
     is_balanced: boolean;
   };
 }
+
+// --- Phase 4: AI Assistant & Agent Observability ---
+export interface AICardMetric {
+  label: string;
+  value: string;
+}
+
+export interface AIChatCard {
+  type: string;
+  title: string;
+  metrics: AICardMetric[];
+  items: Record<string, unknown>[];
+}
+
+export interface AIChatResponse {
+  run_id: string;
+  conversation_id: string;
+  reply: string;
+  agents_used: string[];
+  cards: AIChatCard[];
+  used_fallback: boolean;
+  provider: string;
+  total_tokens: number;
+  created_at: string;
+}
+
+export interface AIStatusResponse {
+  configured: boolean;
+  provider: string;
+  model_name: string;
+}
+
+export interface AgentDefinition {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  allowed_roles: string[];
+  is_active: boolean;
+}
+
+export interface AgentTaskTrace {
+  id: string;
+  agent_slug: string;
+  status: string;
+  input_payload: Record<string, unknown>;
+  output_payload: Record<string, unknown> | null;
+  started_at: string;
+  completed_at: string | null;
+}
+
+export interface AgentToolCallTrace {
+  id: string;
+  agent_task_id: string | null;
+  tool_name: string;
+  input_args: Record<string, unknown>;
+  output_summary: Record<string, unknown> | null;
+  duration_ms: number;
+  status: string;
+  created_at: string;
+}
+
+export interface AIUsageRecord {
+  id: string;
+  provider: string;
+  model_name: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  created_at: string;
+}
+
+export interface AgentRunDetail {
+  id: string;
+  business_id: string;
+  user_id: string;
+  conversation_id: string;
+  user_message: string;
+  status: "running" | "completed" | "failed";
+  selected_agents: string[];
+  final_response: string | null;
+  error_message: string | null;
+  started_at: string;
+  completed_at: string | null;
+  tasks: AgentTaskTrace[];
+  tool_calls: AgentToolCallTrace[];
+  usage: AIUsageRecord[];
+}

@@ -1,0 +1,334 @@
+from datetime import datetime, timezone
+from typing import Any, Dict, List
+from zoneinfo import ZoneInfo
+
+from langgraph.graph import END, START, StateGraph
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agents.llm import LLMAdapter
+from app.agents.prompts.system_prompts import (
+    EXECUTIVE_SYNTHESIZER_SYSTEM_PROMPT,
+    wrap_untrusted_block,
+)
+from app.agents.state import AgentGraphState
+from app.agents.tools.base import AgentToolRegistry
+from app.core.tenant_context import TenantContext
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def _build_cards_for_agent(
+    agent_slug: str, tool_results: Dict[str, Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    cards: List[Dict[str, Any]] = []
+
+    if agent_slug == "inventory_agent":
+        low = tool_results.get("get_low_stock_products", {})
+        summary = tool_results.get("get_stock_summary", {})
+        cards.append(
+            {
+                "type": "inventory_summary",
+                "title": "Inventory Health",
+                "metrics": [
+                    {
+                        "label": "Active SKUs",
+                        "value": str(summary.get("total_active_skus", 0)),
+                    },
+                    {
+                        "label": "Low-Stock Items",
+                        "value": str(low.get("low_stock_count", 0)),
+                    },
+                    {
+                        "label": "Retail Stock Value",
+                        "value": f"₹{summary.get('retail_valuation_inr', '0.00')}",
+                    },
+                ],
+                "items": low.get("items", [])[:8],
+            }
+        )
+
+    elif agent_slug == "finance_agent":
+        fin = tool_results.get("get_financial_summary", {})
+        rec = tool_results.get("get_outstanding_receivables", {})
+        gst = tool_results.get("get_gst_tax_summary", {})
+        cards.append(
+            {
+                "type": "finance_summary",
+                "title": "Financial & GST Summary",
+                "metrics": [
+                    {
+                        "label": "Revenue",
+                        "value": f"₹{fin.get('revenue_inr', '0.00')}",
+                    },
+                    {
+                        "label": "Expenses",
+                        "value": f"₹{fin.get('total_expenses_inr', '0.00')}",
+                    },
+                    {
+                        "label": "Net Profit",
+                        "value": f"₹{fin.get('net_profit_inr', '0.00')}",
+                    },
+                    {
+                        "label": "Outstanding Receivables",
+                        "value": f"₹{rec.get('total_outstanding_inr', '0.00')}",
+                    },
+                    {
+                        "label": "Net GST Liability",
+                        "value": f"₹{gst.get('net_gst_liability_inr', '0.00')}",
+                    },
+                ],
+                "items": rec.get("invoices", [])[:5],
+            }
+        )
+
+    elif agent_slug == "sales_agent":
+        sales = tool_results.get("get_sales_overview", {})
+        top = tool_results.get("get_top_selling_products", {})
+        cards.append(
+            {
+                "type": "sales_summary",
+                "title": "Sales Performance",
+                "metrics": [
+                    {
+                        "label": "Today's Sales",
+                        "value": f"₹{sales.get('today_sales_inr', '0.00')}",
+                    },
+                    {
+                        "label": "Last 7 Days",
+                        "value": f"₹{sales.get('last_7_days_sales_inr', '0.00')}",
+                    },
+                    {
+                        "label": "30-Day Orders",
+                        "value": str(sales.get("completed_orders", 0)),
+                    },
+                ],
+                "items": top.get("top_products", [])[:5],
+            }
+        )
+
+    return cards
+
+
+def _build_deterministic_fallback_reply(
+    *,
+    agent_outputs: Dict[str, Dict[str, Any]],
+    freshness_ist: str,
+    reason: str,
+) -> str:
+    lines: List[str] = [
+        f"Here is your verified business summary (offline-safe mode — {reason}; data as of {freshness_ist}):"
+    ]
+
+    if "inventory_agent" in agent_outputs:
+        inv = agent_outputs["inventory_agent"]
+        summary = inv.get("get_stock_summary", {})
+        low = inv.get("get_low_stock_products", {})
+        lines.append(
+            f"\n**Inventory:** {summary.get('total_active_skus', 0)} active SKUs, "
+            f"{low.get('low_stock_count', 0)} low-stock item(s), "
+            f"retail stock value ₹{summary.get('retail_valuation_inr', '0.00')}."
+        )
+        for item in low.get("items", [])[:5]:
+            lines.append(
+                f"- {item['name']} ({item['sku']}): {item['current_stock']} {item['unit']} "
+                f"(reorder level {item['reorder_level']}, gap {item['reorder_gap']})"
+            )
+
+    if "finance_agent" in agent_outputs:
+        fin_out = agent_outputs["finance_agent"]
+        fin = fin_out.get("get_financial_summary", {})
+        rec = fin_out.get("get_outstanding_receivables", {})
+        gst = fin_out.get("get_gst_tax_summary", {})
+        lines.append(
+            f"\n**Finance & GST:** Revenue ₹{fin.get('revenue_inr', '0.00')}, "
+            f"Expenses ₹{fin.get('total_expenses_inr', '0.00')}, "
+            f"Net Profit ₹{fin.get('net_profit_inr', '0.00')}, "
+            f"Outstanding Receivables ₹{rec.get('total_outstanding_inr', '0.00')} "
+            f"({rec.get('open_invoices_count', 0)} open invoice(s)), "
+            f"Net GST Liability ₹{gst.get('net_gst_liability_inr', '0.00')}."
+        )
+
+    if "sales_agent" in agent_outputs:
+        sal_out = agent_outputs["sales_agent"]
+        sal = sal_out.get("get_sales_overview", {})
+        lines.append(
+            f"\n**Sales:** Today ₹{sal.get('today_sales_inr', '0.00')} "
+            f"({sal.get('today_orders', 0)} order(s)), "
+            f"Last 7 days ₹{sal.get('last_7_days_sales_inr', '0.00')}, "
+            f"30-day total ₹{sal.get('period_sales_inr', '0.00')}."
+        )
+
+    return "\n".join(lines)
+
+
+def build_agent_graph(
+    *,
+    tenant: TenantContext,
+    db: AsyncSession,
+    llm: LLMAdapter,
+    registry: AgentToolRegistry,
+):
+    """Build and compile the 3-node LangGraph workflow for Phase 4."""
+
+    async def executive_router(state: AgentGraphState) -> Dict[str, Any]:
+        route_res = await llm.route_intent(
+            user_message=state["user_message"],
+            permitted_agents=state["permitted_agents"],
+            conversation_history=state["conversation_history"],
+        )
+        usage_events = list(state.get("usage_events", []))
+        if route_res.usage is not None and route_res.usage.total_tokens > 0:
+            usage_events.append(
+                {
+                    "provider": route_res.usage.provider,
+                    "model_name": route_res.usage.model_name,
+                    "prompt_tokens": route_res.usage.prompt_tokens,
+                    "completion_tokens": route_res.usage.completion_tokens,
+                    "total_tokens": route_res.usage.total_tokens,
+                }
+            )
+        return {
+            "selected_agents": route_res.agents,
+            "router_reasoning": route_res.reasoning,
+            "usage_events": usage_events,
+            "used_fallback": route_res.used_fallback,
+            "error_message": route_res.error,
+        }
+
+    async def specialized_workers(state: AgentGraphState) -> Dict[str, Any]:
+        agent_outputs: Dict[str, Dict[str, Any]] = {}
+        task_records: List[Dict[str, Any]] = []
+        tool_traces: List[Dict[str, Any]] = []
+        cards: List[Dict[str, Any]] = []
+
+        agent_tool_plan = {
+            "inventory_agent": [
+                "get_low_stock_products",
+                "get_stock_summary",
+                "get_recent_stock_movements",
+            ],
+            "finance_agent": [
+                "get_financial_summary",
+                "get_outstanding_receivables",
+                "get_gst_tax_summary",
+                "get_recent_expenses",
+            ],
+            "sales_agent": [
+                "get_sales_overview",
+                "get_top_selling_products",
+            ],
+        }
+
+        for agent_slug in state["selected_agents"]:
+            started = datetime.now(timezone.utc)
+            allowed_specs = {
+                s.name: s for s in registry.tools_for_agent(agent_slug, tenant.role)
+            }
+            planned_names = [
+                name
+                for name in agent_tool_plan.get(agent_slug, [])
+                if name in allowed_specs
+            ]
+
+            per_agent_results: Dict[str, Any] = {}
+            per_agent_traces: List[Dict[str, Any]] = []
+            for tool_name in planned_names:
+                outcome = await registry.execute(
+                    tool_name=tool_name,
+                    tenant=tenant,
+                    db=db,
+                    raw_args={},
+                )
+                per_agent_results[tool_name] = outcome.output
+                trace = {
+                    "agent_slug": agent_slug,
+                    "tool_name": outcome.tool_name,
+                    "input_args": outcome.input_args,
+                    "output_summary": outcome.output,
+                    "duration_ms": outcome.duration_ms,
+                    "status": outcome.status,
+                }
+                per_agent_traces.append(trace)
+                tool_traces.append(trace)
+
+            completed = datetime.now(timezone.utc)
+            agent_outputs[agent_slug] = per_agent_results
+            task_records.append(
+                {
+                    "agent_slug": agent_slug,
+                    "input_payload": {"user_message": state["user_message"]},
+                    "output_payload": per_agent_results,
+                    "status": "completed",
+                    "started_at": started,
+                    "completed_at": completed,
+                }
+            )
+            cards.extend(_build_cards_for_agent(agent_slug, per_agent_results))
+
+        return {
+            "agent_outputs": agent_outputs,
+            "task_records": task_records,
+            "tool_traces": tool_traces,
+            "cards": cards,
+        }
+
+    async def executive_synthesizer(state: AgentGraphState) -> Dict[str, Any]:
+        now_utc = datetime.now(timezone.utc)
+        freshness_ist = now_utc.astimezone(IST).strftime("%d %b %Y, %I:%M %p IST")
+
+        user_prompt = (
+            f"Data freshness timestamp: {freshness_ist} (UTC: {now_utc.isoformat()})\n"
+            f"Business Role: {tenant.role.value}\n"
+            f"User request:\n{wrap_untrusted_block('user_message', state['user_message'])}\n\n"
+            f"Verified tool outputs:\n{wrap_untrusted_block('tool_outputs', state['agent_outputs'])}\n\n"
+            "Write a concise, well-structured answer in INR (₹) separating measured facts from recommendations."
+        )
+
+        synth_res = await llm.synthesize(
+            system_prompt=EXECUTIVE_SYNTHESIZER_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+        )
+
+        usage_events = list(state.get("usage_events", []))
+        if synth_res.usage.total_tokens > 0:
+            usage_events.append(
+                {
+                    "provider": synth_res.usage.provider,
+                    "model_name": synth_res.usage.model_name,
+                    "prompt_tokens": synth_res.usage.prompt_tokens,
+                    "completion_tokens": synth_res.usage.completion_tokens,
+                    "total_tokens": synth_res.usage.total_tokens,
+                }
+            )
+
+        if synth_res.used_fallback or not synth_res.text.strip():
+            reason = synth_res.error or "AI provider unavailable"
+            reply = _build_deterministic_fallback_reply(
+                agent_outputs=state["agent_outputs"],
+                freshness_ist=freshness_ist,
+                reason=reason,
+            )
+            return {
+                "final_response": reply,
+                "usage_events": usage_events,
+                "used_fallback": True,
+                "error_message": synth_res.error or state.get("error_message"),
+            }
+
+        return {
+            "final_response": synth_res.text.strip(),
+            "usage_events": usage_events,
+            "used_fallback": state.get("used_fallback", False),
+        }
+
+    workflow = StateGraph(AgentGraphState)
+    workflow.add_node("executive_router", executive_router)
+    workflow.add_node("specialized_workers", specialized_workers)
+    workflow.add_node("executive_synthesizer", executive_synthesizer)
+
+    workflow.add_edge(START, "executive_router")
+    workflow.add_edge("executive_router", "specialized_workers")
+    workflow.add_edge("specialized_workers", "executive_synthesizer")
+    workflow.add_edge("executive_synthesizer", END)
+
+    return workflow.compile()

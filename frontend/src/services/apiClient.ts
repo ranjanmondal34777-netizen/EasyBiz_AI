@@ -4,6 +4,10 @@ import { useAuthStore } from "../stores/authStore";
 import type {
   Account,
   AccountType,
+  AgentDefinition,
+  AgentRunDetail,
+  AIChatResponse,
+  AIStatusResponse,
   AuthResponse,
   BusinessDetail,
   BusinessSummary,
@@ -425,6 +429,28 @@ export const financeApi = {
     const res = await apiClient.get<FinancialReportSummary>(
       "/finance/reports/summary"
     );
+    return res.data;
+  },
+};
+
+export const aiApi = {
+  getStatus: async (): Promise<AIStatusResponse> => {
+    const res = await apiClient.get<AIStatusResponse>("/ai/status");
+    return res.data;
+  },
+  chat: async (payload: {
+    message: string;
+    conversation_id?: string;
+  }): Promise<AIChatResponse> => {
+    const res = await apiClient.post<AIChatResponse>("/ai/chat", payload);
+    return res.data;
+  },
+  listAgents: async (): Promise<AgentDefinition[]> => {
+    const res = await apiClient.get<AgentDefinition[]>("/agents");
+    return res.data;
+  },
+  getRunDetail: async (runId: string): Promise<AgentRunDetail> => {
+    const res = await apiClient.get<AgentRunDetail>(`/agents/runs/${runId}`);
     return res.data;
   },
 };

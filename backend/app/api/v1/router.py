@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    ai,
     auth,
     billing,
     businesses,
@@ -20,3 +21,4 @@ api_v1_router.include_router(parties.router)
 api_v1_router.include_router(sales.router)
 api_v1_router.include_router(billing.router)
 api_v1_router.include_router(finance.router)
+api_v1_router.include_router(ai.router)

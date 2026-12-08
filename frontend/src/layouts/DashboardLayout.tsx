@@ -42,7 +42,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "finance", label: "Finance", icon: IndianRupee },
   { id: "customers", label: "Customers", icon: Users },
   { id: "suppliers", label: "Suppliers", icon: Truck },
-  { id: "ai-assistant", label: "AI Assistant", icon: Bot, phaseBadge: "Phase 4" },
+  { id: "ai-assistant", label: "AI Assistant", icon: Bot },
 ];
 
 interface DashboardLayoutProps {
@@ -77,7 +77,7 @@ export function DashboardLayout({
             <h1 className="text-base font-bold leading-tight text-slate-900">
               EasyBiz AI
             </h1>
-            <p className="text-[11px] text-slate-500">Business OS · Billing & Finance</p>
+            <p className="text-[11px] text-slate-500">Business OS · AI Copilot</p>
           </div>
         </div>
         <button

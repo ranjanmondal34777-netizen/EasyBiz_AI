@@ -1,3 +1,12 @@
+from app.models.agents import (
+    AgentDefinition,
+    AgentMemory,
+    AgentRun,
+    AgentRunStatus,
+    AgentTask,
+    AgentToolCall,
+    AIUsage,
+)
 from app.models.audit_log import AuditLog
 from app.models.billing import (
     CreditNote,
@@ -33,8 +42,15 @@ from app.models.sales import PaymentMethod, Refund, Sale, SaleItem, SaleStatus
 from app.models.user import User
 
 __all__ = [
+    "AIUsage",
     "Account",
     "AccountType",
+    "AgentDefinition",
+    "AgentMemory",
+    "AgentRun",
+    "AgentRunStatus",
+    "AgentTask",
+    "AgentToolCall",
     "AuditLog",
     "Branch",
     "Business",

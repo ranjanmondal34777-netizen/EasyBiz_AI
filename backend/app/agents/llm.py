@@ -1,0 +1,354 @@
+import asyncio
+from dataclasses import dataclass, field
+import json
+import logging
+from typing import Any, Dict, List, Optional, Protocol
+
+from pydantic import BaseModel, Field
+
+from app.agents.prompts.system_prompts import (
+    EXECUTIVE_ROUTER_SYSTEM_PROMPT,
+    wrap_untrusted_block,
+)
+from app.config.settings import get_settings
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class LLMCallUsage:
+    provider: str
+    model_name: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
+@dataclass
+class LLMTextResult:
+    text: str
+    usage: LLMCallUsage
+    used_fallback: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
+class LLMRouterResult:
+    agents: List[str]
+    reasoning: str
+    usage: Optional[LLMCallUsage] = None
+    used_fallback: bool = False
+    error: Optional[str] = None
+
+
+class RouterSchema(BaseModel):
+    agents: List[str] = Field(default_factory=list)
+    reasoning: str = ""
+
+
+class LLMAdapter(Protocol):
+    """Provider-agnostic interface for routing and synthesis."""
+
+    def is_configured(self) -> bool: ...
+
+    async def route_intent(
+        self,
+        *,
+        user_message: str,
+        permitted_agents: List[str],
+        conversation_history: List[Dict[str, str]],
+    ) -> LLMRouterResult: ...
+
+    async def synthesize(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> LLMTextResult: ...
+
+
+def heuristic_route_agents(
+    user_message: str, permitted_agents: List[str]
+) -> List[str]:
+    """Deterministic keyword router used when LLM is unavailable or unconfigured."""
+    msg = user_message.lower()
+    selected: List[str] = []
+
+    if "inventory_agent" in permitted_agents and any(
+        kw in msg
+        for kw in (
+            "stock",
+            "inventory",
+            "reorder",
+            "low",
+            "sku",
+            "product",
+            "warehouse",
+            "movement",
+            "shortage",
+        )
+    ):
+        selected.append("inventory_agent")
+
+    if "finance_agent" in permitted_agents and any(
+        kw in msg
+        for kw in (
+            "finance",
+            "profit",
+            "loss",
+            "p&l",
+            "expense",
+            "gst",
+            "tax",
+            "cgst",
+            "sgst",
+            "igst",
+            "receivable",
+            "unpaid",
+            "overdue",
+            "invoice",
+            "ledger",
+            "due",
+        )
+    ):
+        selected.append("finance_agent")
+
+    if "sales_agent" in permitted_agents and any(
+        kw in msg
+        for kw in (
+            "sale",
+            "sales",
+            "selling",
+            "top",
+            "revenue",
+            "pos",
+            "today",
+            "week",
+            "month",
+            "trend",
+            "best",
+        )
+    ):
+        selected.append("sales_agent")
+
+    if not selected:
+        for candidate in ("sales_agent", "inventory_agent", "finance_agent"):
+            if candidate in permitted_agents:
+                selected.append(candidate)
+                break
+
+    return selected
+
+
+class ProviderLLMAdapter:
+    """Adapter supporting Gemini (default) and OpenAI with timeouts & retries."""
+
+    def __init__(
+        self,
+        *,
+        provider: Optional[str] = None,
+        gemini_api_key: Optional[str] = None,
+        gemini_model: Optional[str] = None,
+        openai_api_key: Optional[str] = None,
+        timeout_seconds: float = 20.0,
+        max_retries: int = 2,
+    ) -> None:
+        settings = get_settings()
+        self.provider = (provider or settings.AI_PROVIDER or "gemini").lower().strip()
+        self.gemini_api_key = (
+            gemini_api_key if gemini_api_key is not None else settings.GEMINI_API_KEY
+        )
+        self.gemini_model = gemini_model or settings.GEMINI_MODEL or "gemini-2.5-flash"
+        self.openai_api_key = (
+            openai_api_key if openai_api_key is not None else settings.OPENAI_API_KEY
+        )
+        self.openai_model = "gpt-4o-mini"
+        self.timeout_seconds = timeout_seconds
+        self.max_retries = max_retries
+
+    def active_provider_info(self) -> tuple[str, str]:
+        if self.provider == "openai" and self.openai_api_key:
+            return "openai", self.openai_model
+        if self.provider == "gemini" and self.gemini_api_key:
+            return "gemini", self.gemini_model
+        if self.gemini_api_key:
+            return "gemini", self.gemini_model
+        if self.openai_api_key:
+            return "openai", self.openai_model
+        return self.provider, (
+            self.openai_model if self.provider == "openai" else self.gemini_model
+        )
+
+    def is_configured(self) -> bool:
+        return bool(self.gemini_api_key or self.openai_api_key)
+
+    async def route_intent(
+        self,
+        *,
+        user_message: str,
+        permitted_agents: List[str],
+        conversation_history: List[Dict[str, str]],
+    ) -> LLMRouterResult:
+        if not self.is_configured():
+            return LLMRouterResult(
+                agents=heuristic_route_agents(user_message, permitted_agents),
+                reasoning="Offline heuristic routing (no LLM API key configured).",
+                used_fallback=True,
+            )
+
+        history_slice = conversation_history[-4:]
+        user_prompt = (
+            f"Permitted specialized agents: {json.dumps(permitted_agents)}\n"
+            f"Recent conversation context:\n{wrap_untrusted_block('history', history_slice)}\n\n"
+            f"User request:\n{wrap_untrusted_block('user_message', user_message)}\n\n"
+            "Return JSON with keys 'agents' (subset of permitted agents) and 'reasoning'."
+        )
+
+        res = await self.synthesize(
+            system_prompt=EXECUTIVE_ROUTER_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+        )
+        if res.used_fallback:
+            return LLMRouterResult(
+                agents=heuristic_route_agents(user_message, permitted_agents),
+                reasoning="Fallback heuristic routing after LLM unavailability.",
+                usage=res.usage,
+                used_fallback=True,
+                error=res.error,
+            )
+
+        try:
+            raw = res.text.strip()
+            if raw.startswith("```"):
+                raw = raw.strip("`")
+                if raw.startswith("json"):
+                    raw = raw[4:].strip()
+            parsed = RouterSchema.model_validate_json(raw)
+            valid = [a for a in parsed.agents if a in permitted_agents]
+            if not valid:
+                valid = heuristic_route_agents(user_message, permitted_agents)
+            return LLMRouterResult(
+                agents=list(dict.fromkeys(valid)),
+                reasoning=parsed.reasoning or "Routed by Executive Agent.",
+                usage=res.usage,
+                used_fallback=False,
+            )
+        except Exception as exc:
+            logger.warning("Router JSON parse failed, using heuristic: %s", exc)
+            return LLMRouterResult(
+                agents=heuristic_route_agents(user_message, permitted_agents),
+                reasoning="Heuristic fallback after router parse error.",
+                usage=res.usage,
+                used_fallback=False,
+            )
+
+    async def synthesize(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> LLMTextResult:
+        provider, model_name = self.active_provider_info()
+        if not self.is_configured():
+            return LLMTextResult(
+                text="",
+                usage=LLMCallUsage(provider=provider, model_name=model_name),
+                used_fallback=True,
+                error="AI provider API key is not configured.",
+            )
+
+        last_error: Optional[str] = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                if provider == "openai":
+                    return await asyncio.wait_for(
+                        self._call_openai(model_name, system_prompt, user_prompt),
+                        timeout=self.timeout_seconds,
+                    )
+                return await asyncio.wait_for(
+                    self._call_gemini(model_name, system_prompt, user_prompt),
+                    timeout=self.timeout_seconds,
+                )
+            except Exception as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+                logger.warning(
+                    "LLM call attempt %d failed (%s): %s",
+                    attempt + 1,
+                    provider,
+                    last_error,
+                )
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+
+        return LLMTextResult(
+            text="",
+            usage=LLMCallUsage(provider=provider, model_name=model_name),
+            used_fallback=True,
+            error=last_error,
+        )
+
+    async def _call_gemini(
+        self, model_name: str, system_prompt: str, user_prompt: str
+    ) -> LLMTextResult:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=self.gemini_api_key)
+        response = await client.aio.models.generate_content(
+            model=model_name,
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                temperature=0.2,
+            ),
+        )
+        text = response.text or ""
+        um = getattr(response, "usage_metadata", None)
+        prompt_tokens = int(getattr(um, "prompt_token_count", 0) or 0)
+        completion_tokens = int(getattr(um, "candidates_token_count", 0) or 0)
+        total_tokens = int(
+            getattr(um, "total_token_count", 0)
+            or (prompt_tokens + completion_tokens)
+        )
+        return LLMTextResult(
+            text=text,
+            usage=LLMCallUsage(
+                provider="gemini",
+                model_name=model_name,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+            ),
+        )
+
+    async def _call_openai(
+        self, model_name: str, system_prompt: str, user_prompt: str
+    ) -> LLMTextResult:
+        from openai import AsyncOpenAI
+
+        client = AsyncOpenAI(api_key=self.openai_api_key)
+        resp = await client.chat.completions.create(
+            model=model_name,
+            temperature=0.2,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        )
+        text = resp.choices[0].message.content or ""
+        usage = resp.usage
+        prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+        completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+        total_tokens = int(
+            getattr(usage, "total_tokens", 0) or (prompt_tokens + completion_tokens)
+        )
+        return LLMTextResult(
+            text=text,
+            usage=LLMCallUsage(
+                provider="openai",
+                model_name=model_name,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+            ),
+        )

@@ -14,6 +14,16 @@ _INSECURE_SECRET_PLACEHOLDERS = {
 }
 
 
+def normalize_database_url(url: str) -> str:
+    """Normalize standard postgres:// or postgresql:// URLs (e.g. Neon.tech) to postgresql+psycopg://."""
+    cleaned = url.strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql+psycopg://" + cleaned[len("postgres://") :]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+psycopg://" + cleaned[len("postgresql://") :]
+    return cleaned
+
+
 class Settings(BaseSettings):
     """Application configuration loaded from environment variables."""
 
@@ -66,6 +76,13 @@ class Settings(BaseSettings):
                     "JWT_SECRET / APP_SECRET_KEY must be a non-default secret of at least 32 characters in production."
                 )
         return self
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def coerce_database_url(cls, v: object) -> str:
+        if not isinstance(v, str) or not v.strip():
+            return "postgresql+psycopg://easybiz:easybiz_dev_password@localhost:5432/easybiz"
+        return normalize_database_url(v)
 
     @field_validator("GEMINI_MODEL", mode="before")
     @classmethod

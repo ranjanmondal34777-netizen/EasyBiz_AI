@@ -102,6 +102,7 @@ async def _setup_tenant(
 async def test_health_probes_security_headers_and_secret_hygiene(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 1. Liveness & Readiness probes + security headers + X-Request-ID
     live_res = await client.get("/health/live", headers={"X-Request-ID": "req-live-1"})
@@ -156,8 +157,28 @@ async def test_health_probes_security_headers_and_secret_hygiene(
         _env_file=None,
         APP_ENV="production",
         JWT_SECRET="a_very_strong_random_production_secret_key_with_64_characters_1234",
+        DATABASE_URL="postgresql://user:pass@ep-cool.aws.neon.tech/neondb?sslmode=require",
+        REDIS_URL="",
     )
     assert prod_settings.APP_SECRET_KEY.startswith("a_very_strong")
+    assert prod_settings.DATABASE_URL == (
+        "postgresql+psycopg://user:pass@ep-cool.aws.neon.tech/neondb?sslmode=require"
+    )
+    assert (
+        Settings(
+            _env_file=None,
+            DATABASE_URL="postgres://user:pass@host/neondb?sslmode=require",
+        ).DATABASE_URL
+        == "postgresql+psycopg://user:pass@host/neondb?sslmode=require"
+    )
+
+    # 3b. Readiness returns 200 OK when Redis is intentionally empty (Render / Redis-optional mode)
+    monkeypatch.setattr("app.main.get_settings", lambda: prod_settings)
+    no_redis_ready = await client.get("/health/ready")
+    assert no_redis_ready.status_code == 200
+    assert no_redis_ready.json()["status"] == "ok"
+    assert no_redis_ready.json()["dependencies"]["database"] == "ok"
+    assert no_redis_ready.json()["dependencies"]["redis"] == "not_configured"
 
     # 4. Log & audit detail sanitization redacts passwords, tokens, and API keys
     dirty = {

@@ -1,67 +1,76 @@
+<div align="center">
+
 # EasyBiz AI
+### Autonomous Multi-Agent Business Operating System for Indian Retail & Grocery SMBs
 
-An India-first, multi-tenant AI-powered small-business management platform built with FastAPI, PostgreSQL 16, Redis 7, LangGraph, and React 18 + TypeScript.
+[![Live Demo](https://img.shields.io/badge/Live_Demo-easy--biz--ai--ashy.vercel.app-10B981?style=for-the-badge&logo=vercel&logoColor=white)](https://easy-biz-ai-ashy.vercel.app)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-Multi--Agent-1C3C3C?style=for-the-badge)](https://langchain-ai.github.io/langgraph/)
+[![Gemini AI](https://img.shields.io/badge/Google_Gemini-AI_Powered-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
 
----
+**Live Application:** [https://easy-biz-ai-ashy.vercel.app](https://easy-biz-ai-ashy.vercel.app)
 
-## Architecture Overview (Phases 1–6)
-
-- **Phase 1 — Foundation & Multi-Tenancy:** JWT auth (access + refresh tokens, Argon2id password hashing), business/branch onboarding, RBAC (`owner`, `manager`, `cashier`, `accountant`), `X-Business-ID` tenant isolation (`get_tenant_context`), and immutable `audit_logs`.
-- **Phase 2 — Core Operations:** Catalog (`categories`, `units`, `products`), multi-warehouse stock tracking (`stock_balances`, `stock_movements`), POS sales & refunds, customers, and suppliers.
-- **Phase 3 — Indian GST Billing & Double-Entry Accounting:** GST tax splitting (`CGST`/`SGST` intra-state vs `IGST` inter-state), tax invoices, PDF generation (ReportLab), payments, credit notes, expenses, and auto-posted double-entry journal ledgers.
-- **Phase 4 — AI Foundation:** LangGraph multi-agent orchestration (`executive_agent`, `inventory_agent`, `finance_agent`, `sales_agent`), provider-agnostic Gemini/OpenAI adapter with model fallback & graceful offline-safe mode, persistent runs/tasks/tool traces/token usage, and AI Assistant Chat UI.
-- **Phase 5 — Advanced Agents & Human-in-the-Loop Approvals:** Procurement (`supplier_products`, `purchase_orders`), `supplier_agent`, `customer_agent`, `marketing_agent`, `bi_agent`, multi-agent Workflows A–D, idempotent Approval Execution Engine (`/approvals`), simulated notification events, and Approvals + Suppliers/PO UI.
-- **Phase 6 — Security Hardening & Production Packaging:** RBAC audit across write endpoints, Redis-backed rate limiting with in-memory fallback (`rate_limit_auth`, `rate_limit_ai`), security headers middleware, secret-sanitized JSON logging, split `/health/live` & `/health/ready` probes, non-root production Dockerfiles, Nginx reverse-proxy, and `docker-compose.prod.yml`.
-
----
-
-## Local Development
-
-### 1. Environment Variables
-```bash
-cp .env.example .env
-```
-
-### 2. Start PostgreSQL & Redis
-```bash
-docker compose up -d
-```
-
-### 3. Backend Setup & Migrations
-```bash
-cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-alembic upgrade head
-uvicorn app.main:app --reload --port 8000
-```
-
-### 4. Frontend Setup
-```bash
-cd frontend
-npm install
-npm run dev
-```
+</div>
 
 ---
 
-## Testing & Verification
+## Overview
 
-### Backend Automated Tests (`pytest`)
-```bash
-cd backend
-pytest -v
-```
+**EasyBiz AI** is an India-first, multi-tenant SaaS Business Operating System engineered for retail and grocery stores. It unifies **POS checkout, real-time SKU inventory tracking, Indian GST tax invoicing (CGST/SGST & IGST), and double-entry accounting** with a **7-agent LangGraph orchestration engine** powered by Google Gemini.
 
-### Frontend TypeScript & Production Build
-```bash
-cd frontend
-npm run build
-```
+Instead of letting AI mutate critical financial or inventory records unchecked, EasyBiz AI enforces a strict **Human-in-the-Loop (HITL) Approval Queue**—autonomous agents analyze live store telemetry, draft reorder Purchase Orders or financial briefs, and wait for an Owner or Manager to approve before executing state changes.
 
 ---
 
-## Production Deployment
+## Key Features
 
-See [DEPLOYMENT.md](./DEPLOYMENT.md) for `docker-compose.prod.yml` setup, environment hardening, migrations, backups, and security verification.
+### 1. Multi-Tenant Workspace & Role-Based Security (RBAC)
+* **Strict Tenant Isolation:** Every business-scoped API request validates `X-Business-ID` against verified workspace memberships so tenants can never read or mutate another store's records.
+* **Granular RBAC:** Enforces `Owner`, `Manager`, and `Cashier` permissions across sensitive actions (e.g., cashiers can process POS sales, while only owners/managers can finalize tax invoices, post manual stock adjustments, or approve AI actions).
+* **Production Hardening:** Sliding-window rate limiting (Redis-backed with automatic in-memory fallback), HTTP security headers, `X-Request-ID` tracing, and sanitized audit logging.
+
+### 2. Indian GST Billing & Atomic Double-Entry Ledger
+* **Automated Tax Engine:** Computes intra-state (**CGST + SGST**) vs. inter-state (**IGST**) tax splits automatically based on business and customer state codes, supporting HSN codes, discounts, and credit notes/refunds.
+* **Double-Entry Accounting:** Finalizing an invoice, payment, refund, or expense atomically posts balanced debit and credit entries to the Chart of Accounts (`Cash/Bank`, `Accounts Receivable`, `Sales Revenue`, `GST Payable`, `COGS`, `Inventory`).
+
+### 3. POS Checkout & Supplier-Linked Inventory
+* **Real-Time Stock & Reorder Thresholds:** Tracks SKU stock movements (`sale`, `purchase`, `adjustment`, `return`) and flags items falling below reorder levels.
+* **Supplier Catalog Mapping:** Links SKUs to preferred suppliers with negotiated unit cost prices and lead times for automated replenishment.
+
+### 4. 7-Agent LangGraph Orchestration + Human-in-the-Loop
+Powered by **Google Gemini** (`google-genai` SDK) with deterministic database tools and an **offline-safe deterministic fallback** if external LLM quotas or network calls fail:
+
+| Agent | Responsibility |
+| :--- | :--- |
+| **Executive Supervisor** | Routes user intent and multi-step business workflows across specialist agents |
+| **Inventory Agent** | Audits low-stock SKUs, calculates reorder gaps, and estimates stockout risks |
+| **Supplier Agent** | Matches low-stock items to preferred suppliers and drafts Purchase Order proposals |
+| **Sales Agent** | Analyzes daily/30-day revenue velocity, top-moving SKUs, and POS trends |
+| **Finance Agent** | Evaluates gross margins, expenses, tax liabilities, and generates daily financial briefs |
+| **Customer Agent** | Identifies repeat buyers, credit balances, and retention opportunities |
+| **BI Analytics Agent** | Synthesizes cross-domain KPIs with verifiable database snapshots |
+
+---
+
+## System Architecture
+
+```text
+┌──────────────────────────┐        HTTPS / REST        ┌──────────────────────────────────────┐
+│   React + TypeScript     │ ─────────────────────────▶ │          FastAPI Backend             │
+│   Tailwind CSS (Vercel)  │   Bearer JWT + X-Business  │   RBAC • Rate Limit • Audit Logs     │
+└──────────────────────────┘                            └──────────────────┬───────────────────┘
+                                                                           │
+                       ┌───────────────────────────────────────────────────┼───────────────────┐
+                       ▼                                                   ▼                   ▼
+        ┌─────────────────────────────┐                     ┌────────────────────────┐  ┌──────────────┐
+        │   LangGraph Agent Engine    │                     │   PostgreSQL (Neon)    │  │    Redis     │
+        │  7 Agents + HITL Approvals  │                     │  SQLAlchemy + Alembic  │  │  (Upstash)   │
+        └──────────────┬──────────────┘                     └────────────────────────┘  └──────────────┘
+                       │
+                       ▼
+        ┌─────────────────────────────┐
+        │      Google Gemini API      │
+        │  (with Offline-Safe Mode)   │
+        └─────────────────────────────┘

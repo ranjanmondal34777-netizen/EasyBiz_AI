@@ -70,7 +70,19 @@ async def readiness_probe(
     except Exception:
         db_ok = False
 
+    active_settings = get_settings()
+    redis_configured = bool(active_settings.REDIS_URL.strip())
     redis_ok, redis_detail = await rate_limiter.ping_redis()
+
+    if not redis_configured:
+        redis_state = "not_configured"
+        overall_status = "ok"
+    elif redis_ok:
+        redis_state = "ok"
+        overall_status = "ok"
+    else:
+        redis_state = f"degraded ({redis_detail})"
+        overall_status = "degraded"
 
     if not db_ok:
         payload: Dict[str, Any] = {
@@ -78,7 +90,7 @@ async def readiness_probe(
             "service": settings.APP_NAME,
             "dependencies": {
                 "database": "unavailable",
-                "redis": "ok" if redis_ok else f"degraded ({redis_detail})",
+                "redis": redis_state,
             },
         }
         return JSONResponse(
@@ -88,11 +100,11 @@ async def readiness_probe(
     return JSONResponse(
         status_code=status.HTTP_200_OK,
         content={
-            "status": "ok" if redis_ok else "degraded",
+            "status": overall_status,
             "service": settings.APP_NAME,
             "dependencies": {
                 "database": "ok",
-                "redis": "ok" if redis_ok else f"degraded ({redis_detail})",
+                "redis": redis_state,
             },
         },
     )

@@ -138,12 +138,15 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
       const resolvedItems = items.map((it) => {
         const qty = Number(it.quantity ?? it.qty ?? 0);
         const unitCost = Number(it.unit_cost ?? it.unitCost ?? it.cost ?? 0);
+        const taxRate = Number(it.tax_rate ?? it.taxRate ?? 0);
         const rawLineTotal = Number(it.line_total ?? it.lineTotal ?? 0);
+        const safeQty = Number.isFinite(qty) ? qty : 0;
+        const safeUnitCost = Number.isFinite(unitCost) ? unitCost : 0;
+        const safeTaxRate = Number.isFinite(taxRate) ? taxRate : 0;
         const lineTotal =
           Number.isFinite(rawLineTotal) && rawLineTotal > 0
             ? rawLineTotal
-            : (Number.isFinite(qty) ? qty : 0) *
-              (Number.isFinite(unitCost) ? unitCost : 0);
+            : safeQty * safeUnitCost * (1 + safeTaxRate / 100);
         const productName = String(
           it.product_name ??
             it.productName ??
@@ -154,9 +157,10 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
         return {
           productName,
           sku: it.sku ? String(it.sku) : null,
-          quantity: Number.isFinite(qty) ? qty : 0,
+          quantity: safeQty,
           unit: String(it.unit ?? ""),
-          unitCost: Number.isFinite(unitCost) ? unitCost : 0,
+          unitCost: safeUnitCost,
+          taxRate: safeTaxRate,
           lineTotal,
         };
       });
@@ -189,7 +193,8 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
                     <th className="py-1 pr-3">Product</th>
                     <th className="py-1 pr-3 text-right">Qty</th>
                     <th className="py-1 pr-3 text-right">Unit Cost</th>
-                    <th className="py-1 text-right">Line Total</th>
+                    <th className="py-1 pr-3 text-right">GST</th>
+                    <th className="py-1 text-right">Line Total (incl. GST)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/70">
@@ -208,6 +213,9 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
                       </td>
                       <td className="py-1 pr-3 text-right tabular-nums">
                         {formatINR(it.unitCost)}
+                      </td>
+                      <td className="py-1 pr-3 text-right tabular-nums text-slate-500">
+                        {it.taxRate}%
                       </td>
                       <td className="py-1 text-right font-semibold tabular-nums">
                         {formatINR(it.lineTotal)}

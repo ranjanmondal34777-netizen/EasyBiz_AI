@@ -465,11 +465,11 @@ export function OverviewPage({
                 : "Operations, GST Billing & AI Store Copilot"}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
             <button
               type="button"
               onClick={() => setAiDrawerOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#24123A]/15 bg-white px-3.5 py-2 text-sm font-bold text-[#24123A] shadow-sm transition hover:bg-[#FFF4E0]"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#24123A]/15 bg-white px-3 py-2 text-sm font-bold text-[#24123A] shadow-sm transition hover:bg-[#FFF4E0]"
             >
               <Bot className="h-4 w-4 text-[#1F7A5A]" />
               Ask AI
@@ -477,7 +477,7 @@ export function OverviewPage({
             <button
               type="button"
               onClick={() => setActiveSection("billing")}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#24123A]/15 bg-white px-3.5 py-2 text-sm font-bold text-[#24123A] shadow-sm transition hover:bg-[#FFF4E0]"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#24123A]/15 bg-white px-3 py-2 text-sm font-bold text-[#24123A] shadow-sm transition hover:bg-[#FFF4E0]"
             >
               <FileText className="h-4 w-4" />
               New Tax Invoice
@@ -485,7 +485,7 @@ export function OverviewPage({
             <button
               type="button"
               onClick={() => setActiveSection("sales")}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#24123A] px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-[#3A2159]"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#24123A] px-3.5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-[#3A2159]"
             >
               <ShoppingCart className="h-4 w-4 text-[#FFD76A]" />
               Open Quick POS

@@ -275,22 +275,37 @@ export function InventoryPage() {
   const handleAdjustStock = async (e: FormEvent) => {
     e.preventDefault();
     if (!adjustProduct) return;
+    const targetProduct = adjustProduct;
     setSavingAdj(true);
     setError(null);
     setSuccessMsg(null);
     try {
       await inventoryApi.recordMovement({
-        product_id: adjustProduct.id,
+        product_id: targetProduct.id,
         warehouse_id: adjWarehouseId || null,
         movement_type: adjType,
         quantity_delta: adjDelta,
         notes: adjNotes,
       });
-      setSuccessMsg(`Stock movement recorded for ${adjustProduct.name}.`);
+      const deltaNum = Number(adjDelta);
+      if (Number.isFinite(deltaNum)) {
+        setProducts((prev) =>
+          prev.map((p) => {
+            if (p.id !== targetProduct.id) return p;
+            const nextQty = Math.max(0, Number(p.current_stock) + deltaNum);
+            return {
+              ...p,
+              current_stock: nextQty.toFixed(3),
+              is_low_stock: nextQty <= Number(p.reorder_level),
+            };
+          })
+        );
+      }
+      await loadData();
+      setSuccessMsg(`Stock movement recorded for ${targetProduct.name}.`);
       setAdjustProduct(null);
       setAdjDelta("");
       setAdjNotes("");
-      await loadData();
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -301,26 +316,39 @@ export function InventoryPage() {
   const handleWriteOff = async (e: FormEvent) => {
     e.preventDefault();
     if (!adjustProduct) return;
+    const targetProduct = adjustProduct;
     setSavingAdj(true);
     setError(null);
     setSuccessMsg(null);
     try {
       const res = await inventoryApi.writeOff({
-        product_id: adjustProduct.id,
+        product_id: targetProduct.id,
         warehouse_id: adjWarehouseId || null,
         quantity: woQty,
         reason: woReason,
         notes: woNotes.trim() || undefined,
       });
+      setProducts((prev) =>
+        prev.map((p) => {
+          if (p.id !== targetProduct.id) return p;
+          const nextQty = Number(res.new_quantity);
+          return {
+            ...p,
+            current_stock: res.new_quantity,
+            is_low_stock:
+              Number.isFinite(nextQty) && nextQty <= Number(p.reorder_level),
+          };
+        })
+      );
+      await loadData();
       setSuccessMsg(
-        `Wrote off ${woQty} ${adjustProduct.unit_symbol} of ${adjustProduct.name} (${woReason}); logged ${formatINR(
+        `Wrote off ${woQty} ${targetProduct.unit_symbol} of ${targetProduct.name} (${woReason}); logged ${formatINR(
           res.loss_amount
         )} inventory loss expense.`
       );
       setAdjustProduct(null);
       setWoQty("1");
       setWoNotes("");
-      await loadData();
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {

@@ -47,7 +47,7 @@ const WORKFLOW_ACTIONS: {
   { id: "profit-decline", label: "Analyze Profit Trends" },
 ];
 
-const AI_REQUEST_TIMEOUT_MS = 35000;
+const AI_REQUEST_TIMEOUT_MS = 30000;
 
 interface ChatTurn {
   id: string;
@@ -194,13 +194,20 @@ export function AIAssistantPage({
 
       const controller = new AbortController();
       let didTimeOut = false;
-      const timeoutId = window.setTimeout(() => {
-        didTimeOut = true;
-        controller.abort();
-      }, AI_REQUEST_TIMEOUT_MS);
+      let timeoutId: number | undefined;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = window.setTimeout(() => {
+          didTimeOut = true;
+          controller.abort();
+          reject(new Error("Request timeout after 30 seconds"));
+        }, AI_REQUEST_TIMEOUT_MS);
+      });
 
       try {
-        const res = await requestFn(controller.signal);
+        const res = await Promise.race([
+          requestFn(controller.signal),
+          timeoutPromise,
+        ]);
         appendAssistantTurn(res);
       } catch (err) {
         const isTimeout =
@@ -211,7 +218,7 @@ export function AIAssistantPage({
               err.name === "AbortError" ||
               err.message.toLowerCase().includes("timeout")));
         const friendlyMsg = isTimeout
-          ? "The Executive Agent took longer than 35 seconds to respond. If a Purchase Order or action was drafted, you can review it in Approvals—or please retry your question."
+          ? "The Executive Agent took longer than 30 seconds to respond. If a Purchase Order or action was drafted, you can review it in Approvals—or please retry your question."
           : `${extractErrorMessage(err)}. Please retry or check Approvals.`;
         setError(friendlyMsg);
         setTurns((prev) => [
@@ -226,7 +233,9 @@ export function AIAssistantPage({
         ]);
         onApprovalChanged?.();
       } finally {
-        window.clearTimeout(timeoutId);
+        if (timeoutId !== undefined) {
+          window.clearTimeout(timeoutId);
+        }
         inFlightRef.current = false;
         setSending(false);
       }

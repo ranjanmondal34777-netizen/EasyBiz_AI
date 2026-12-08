@@ -250,8 +250,8 @@ class ProviderLLMAdapter:
         gemini_api_key: Optional[str] = None,
         gemini_model: Optional[str] = None,
         openai_api_key: Optional[str] = None,
-        timeout_seconds: float = 20.0,
-        max_retries: int = 2,
+        timeout_seconds: float = 9.0,
+        max_retries: int = 1,
     ) -> None:
         settings = get_settings()
         self.provider = (provider or settings.AI_PROVIDER or "gemini").lower().strip()
@@ -362,12 +362,17 @@ class ProviderLLMAdapter:
             )
 
         last_error: Optional[str] = None
+        deadline = asyncio.get_running_loop().time() + 14.0
         if provider == "openai":
             for attempt in range(self.max_retries + 1):
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0.5:
+                    last_error = last_error or "TimeoutError: LLM budget exceeded"
+                    break
                 try:
                     return await asyncio.wait_for(
                         self._call_openai(model_name, system_prompt, user_prompt),
-                        timeout=self.timeout_seconds,
+                        timeout=min(self.timeout_seconds, remaining),
                     )
                 except Exception as exc:
                     last_error = f"{type(exc).__name__}: {exc}"
@@ -378,21 +383,25 @@ class ProviderLLMAdapter:
                         last_error,
                     )
                     if attempt < self.max_retries:
-                        await asyncio.sleep(0.5 * (attempt + 1))
+                        await asyncio.sleep(0.3 * (attempt + 1))
         else:
             candidate_models = list(
                 dict.fromkeys([model_name, *GEMINI_FALLBACK_CHAIN])
-            )
+            )[:2]
 
             for idx, candidate_model in enumerate(candidate_models):
                 has_fallback = idx + 1 < len(candidate_models)
                 for attempt in range(self.max_retries + 1):
+                    remaining = deadline - asyncio.get_running_loop().time()
+                    if remaining <= 0.5:
+                        last_error = last_error or "TimeoutError: LLM budget exceeded"
+                        break
                     try:
                         return await asyncio.wait_for(
                             self._call_gemini(
                                 candidate_model, system_prompt, user_prompt
                             ),
-                            timeout=self.timeout_seconds,
+                            timeout=min(self.timeout_seconds, remaining),
                         )
                     except Exception as exc:
                         last_error = f"{type(exc).__name__}: {exc}"
@@ -410,7 +419,7 @@ class ProviderLLMAdapter:
                             )
                             break
                         if attempt < self.max_retries:
-                            await asyncio.sleep(0.5 * (attempt + 1))
+                            await asyncio.sleep(0.3 * (attempt + 1))
 
         return LLMTextResult(
             text="",

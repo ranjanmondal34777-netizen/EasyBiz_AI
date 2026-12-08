@@ -1,4 +1,6 @@
+import asyncio
 from datetime import datetime, timezone
+import logging
 from typing import Any, Dict, List, Optional
 import uuid
 
@@ -9,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.agents.graph import _build_deterministic_fallback_reply, build_agent_graph
-from app.agents.llm import LLMAdapter, ProviderLLMAdapter
+from app.agents.llm import LLMAdapter, ProviderLLMAdapter, heuristic_route_agents
 from app.agents.tools import build_default_tool_registry
 from app.agents.tools.base import AgentToolRegistry
 from app.core.exceptions import NotFoundError
@@ -41,6 +43,8 @@ from app.schemas.agents import (
 )
 from app.schemas.approvals import ApprovalResponse
 from app.services.approval_service import ApprovalService
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SPECIALIZED_AGENTS = (
     "inventory_agent",
@@ -205,26 +209,47 @@ class AgentOrchestrator:
             registry=self.registry,
         )
 
-        final_state = await graph.ainvoke(
-            {
-                "user_message": message,
-                "workflow_name": workflow_name,
-                "workflow_params": workflow_params,
-                "conversation_history": history,
-                "permitted_agents": permitted,
-                "selected_agents": [],
-                "router_reasoning": "",
-                "agent_outputs": {},
+        try:
+            final_state = await asyncio.wait_for(
+                graph.ainvoke(
+                    {
+                        "user_message": message,
+                        "workflow_name": workflow_name,
+                        "workflow_params": workflow_params,
+                        "conversation_history": history,
+                        "permitted_agents": permitted,
+                        "selected_agents": [],
+                        "router_reasoning": "",
+                        "agent_outputs": {},
+                        "task_records": [],
+                        "tool_traces": [],
+                        "cards": [],
+                        "pending_proposals": [],
+                        "usage_events": [],
+                        "final_response": "",
+                        "used_fallback": False,
+                        "error_message": None,
+                    }
+                ),
+                timeout=22.0,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Agent graph execution fell back cleanly after error/timeout: %s",
+                exc,
+            )
+            final_state = {
+                "selected_agents": heuristic_route_agents(message, permitted),
                 "task_records": [],
                 "tool_traces": [],
+                "agent_outputs": {},
                 "cards": [],
                 "pending_proposals": [],
                 "usage_events": [],
                 "final_response": "",
-                "used_fallback": False,
-                "error_message": None,
+                "used_fallback": True,
+                "error_message": f"{type(exc).__name__}: {exc}",
             }
-        )
 
         # Persist tasks & tool calls
         task_id_by_slug = {}

@@ -705,7 +705,7 @@ export const aiApi = {
     options?: { signal?: AbortSignal; timeoutMs?: number }
   ): Promise<AIChatResponse> => {
     const res = await apiClient.post<AIChatResponse>("/ai/chat", payload, {
-      timeout: options?.timeoutMs ?? 35000,
+      timeout: options?.timeoutMs ?? 30000,
       signal: options?.signal,
     });
     return normalizeAIChatResponse(res.data);
@@ -731,7 +731,7 @@ export const aiApi = {
       `/ai/workflows/${workflow}`,
       params ?? {},
       {
-        timeout: options?.timeoutMs ?? 35000,
+        timeout: options?.timeoutMs ?? 30000,
         signal: options?.signal,
       }
     );

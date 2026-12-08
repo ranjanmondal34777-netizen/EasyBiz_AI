@@ -1,6 +1,7 @@
 import axios, { AxiosError } from "axios";
 
 import { useAuthStore } from "../stores/authStore";
+import { useDashboardCacheStore } from "../stores/dashboardCacheStore";
 import {
   invalidateCatalogCache,
   readCatalogCache,
@@ -91,7 +92,8 @@ apiClient.interceptors.response.use(
         try {
           const res = await axios.post<TokenPair>(
             `${API_BASE_URL}/auth/refresh`,
-            { refresh_token: refreshToken }
+            { refresh_token: refreshToken },
+            { timeout: 10000 }
           );
           setTokens(res.data);
           originalRequest.headers.Authorization = `Bearer ${res.data.access_token}`;
@@ -331,6 +333,23 @@ export const partiesApi = {
     const res = await apiClient.get<CustomerDetail>(`/customers/${customerId}`);
     return res.data;
   },
+  recordCustomerPayment: async (
+    customerId: string,
+    payload: {
+      amount: string;
+      payment_method: InvoicePaymentMethod;
+      payment_date?: string;
+      notes?: string;
+    }
+  ): Promise<CustomerDetail> => {
+    const res = await apiClient.post<CustomerDetail>(
+      `/customers/${customerId}/payments`,
+      payload
+    );
+    const bizId = useAuthStore.getState().activeBusinessId;
+    useDashboardCacheStore.getState().clearBusinessCache(bizId);
+    return res.data;
+  },
   listSuppliers: async (search?: string): Promise<Supplier[]> => {
     const res = await apiClient.get<Supplier[]>("/suppliers", {
       params: search ? { search } : undefined,
@@ -378,14 +397,18 @@ export const salesApi = {
   },
   create: async (payload: CreateSalePayload): Promise<Sale> => {
     const res = await apiClient.post<Sale>("/sales", payload);
-    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
+    const bizId = useAuthStore.getState().activeBusinessId;
+    invalidateCatalogCache(bizId);
+    useDashboardCacheStore.getState().clearBusinessCache(bizId);
     return res.data;
   },
   refund: async (saleId: string, reason: string): Promise<Sale> => {
     const res = await apiClient.post<Sale>(`/sales/${saleId}/refund`, {
       reason,
     });
-    invalidateCatalogCache(useAuthStore.getState().activeBusinessId);
+    const bizId = useAuthStore.getState().activeBusinessId;
+    invalidateCatalogCache(bizId);
+    useDashboardCacheStore.getState().clearBusinessCache(bizId);
     return res.data;
   },
 };
@@ -403,6 +426,9 @@ export const billingApi = {
   },
   finalizeInvoice: async (invoiceId: string): Promise<Invoice> => {
     const res = await apiClient.post<Invoice>(`/invoices/${invoiceId}/finalize`);
+    useDashboardCacheStore
+      .getState()
+      .clearBusinessCache(useAuthStore.getState().activeBusinessId);
     return res.data;
   },
   downloadInvoicePdf: async (
@@ -430,6 +456,9 @@ export const billingApi = {
     notes?: string;
   }): Promise<InvoicePayment> => {
     const res = await apiClient.post<InvoicePayment>("/payments", payload);
+    useDashboardCacheStore
+      .getState()
+      .clearBusinessCache(useAuthStore.getState().activeBusinessId);
     return res.data;
   },
   issueCreditNote: async (
@@ -487,9 +516,95 @@ export const financeApi = {
   },
 };
 
+export function extractAssistantReplyText(payload: unknown): string {
+  if (typeof payload === "string") {
+    const trimmed = payload.trim();
+    if (trimmed.startsWith("data:")) {
+      const chunks = trimmed
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trim())
+        .filter((chunk) => chunk && chunk !== "[DONE]");
+      const parsedTexts: string[] = [];
+      for (const chunk of chunks) {
+        try {
+          const inner = extractAssistantReplyText(JSON.parse(chunk));
+          if (inner) parsedTexts.push(inner);
+        } catch {
+          parsedTexts.push(chunk);
+        }
+      }
+      if (parsedTexts.length > 0) return parsedTexts.join("\n").trim();
+    }
+    return trimmed;
+  }
+  if (!payload || typeof payload !== "object") {
+    return "";
+  }
+  const rec = payload as Record<string, unknown>;
+  const keys = [
+    "reply",
+    "message",
+    "answer",
+    "summary",
+    "text",
+    "final_response",
+    "content",
+  ];
+  for (const key of keys) {
+    const val = rec[key];
+    if (typeof val === "string" && val.trim()) {
+      return val.trim();
+    }
+  }
+  if (rec.data && typeof rec.data === "object") {
+    const nested = extractAssistantReplyText(rec.data);
+    if (nested) return nested;
+  }
+  return "";
+}
+
+function normalizeAIChatResponse(raw: unknown): AIChatResponse {
+  if (typeof raw === "string") {
+    const parsedReply = extractAssistantReplyText(raw);
+    return {
+      run_id: `run-${Date.now()}`,
+      conversation_id: "",
+      reply: parsedReply,
+      agents_used: [],
+      cards: [],
+      approvals_created: [],
+      used_fallback: false,
+      provider: "assistant",
+      total_tokens: 0,
+      created_at: new Date().toISOString(),
+    };
+  }
+  const obj = (raw ?? {}) as Partial<AIChatResponse> & Record<string, unknown>;
+  const extracted = extractAssistantReplyText(obj);
+  return {
+    run_id: String(obj.run_id ?? `run-${Date.now()}`),
+    conversation_id: String(obj.conversation_id ?? ""),
+    reply: extracted,
+    message: typeof obj.message === "string" ? obj.message : extracted,
+    summary: typeof obj.summary === "string" ? obj.summary : extracted,
+    agents_used: Array.isArray(obj.agents_used) ? obj.agents_used : [],
+    cards: Array.isArray(obj.cards) ? obj.cards : [],
+    approvals_created: Array.isArray(obj.approvals_created)
+      ? obj.approvals_created
+      : [],
+    used_fallback: Boolean(obj.used_fallback),
+    provider: String(obj.provider ?? "assistant"),
+    total_tokens: Number(obj.total_tokens ?? 0),
+    created_at: String(obj.created_at ?? new Date().toISOString()),
+  };
+}
+
 export const aiApi = {
   getStatus: async (): Promise<AIStatusResponse> => {
-    const res = await apiClient.get<AIStatusResponse>("/ai/status");
+    const res = await apiClient.get<AIStatusResponse>("/ai/status", {
+      timeout: 15000,
+    });
     return res.data;
   },
   chat: async (
@@ -500,10 +615,10 @@ export const aiApi = {
     options?: { signal?: AbortSignal; timeoutMs?: number }
   ): Promise<AIChatResponse> => {
     const res = await apiClient.post<AIChatResponse>("/ai/chat", payload, {
-      timeout: options?.timeoutMs ?? 30000,
+      timeout: options?.timeoutMs ?? 35000,
       signal: options?.signal,
     });
-    return res.data;
+    return normalizeAIChatResponse(res.data);
   },
   listAgents: async (): Promise<AgentDefinition[]> => {
     const res = await apiClient.get<AgentDefinition[]>("/agents");
@@ -526,11 +641,11 @@ export const aiApi = {
       `/ai/workflows/${workflow}`,
       params ?? {},
       {
-        timeout: options?.timeoutMs ?? 30000,
+        timeout: options?.timeoutMs ?? 35000,
         signal: options?.signal,
       }
     );
-    return res.data;
+    return normalizeAIChatResponse(res.data);
   },
 };
 

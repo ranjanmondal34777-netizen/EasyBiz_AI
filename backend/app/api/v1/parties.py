@@ -1,7 +1,7 @@
 from typing import List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
@@ -12,6 +12,7 @@ from app.models.membership import MembershipRole
 from app.schemas.parties import (
     CustomerCreate,
     CustomerDetailResponse,
+    CustomerPaymentCreate,
     CustomerResponse,
     CustomerUpdate,
     SupplierCreate,
@@ -62,6 +63,29 @@ async def update_customer(
     db: AsyncSession = Depends(get_db),
 ) -> CustomerDetailResponse:
     return await PartiesService(db).update_customer(tenant, customer_id, payload)
+
+
+@router.post(
+    "/customers/{customer_id}/payments",
+    response_model=CustomerDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def record_customer_payment(
+    customer_id: uuid.UUID,
+    payload: CustomerPaymentCreate,
+    request: Request,
+    tenant: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_db),
+) -> CustomerDetailResponse:
+    request_id = getattr(request.state, "request_id", None)
+    ip_address = request.client.host if request.client else None
+    return await PartiesService(db).record_customer_payment(
+        tenant,
+        customer_id,
+        payload,
+        request_id=request_id,
+        ip_address=ip_address,
+    )
 
 
 @router.get("/suppliers", response_model=List[SupplierResponse])

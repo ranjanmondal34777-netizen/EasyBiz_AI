@@ -40,6 +40,7 @@ DEMO_PASSWORD = "EasyBizDemo123!"
 DEMO_OWNER_NAME = "Rajesh Sharma (Demo)"
 DEMO_BUSINESS_NAME = "Sharma Kirana & General Store"
 DEMO_GSTIN = "19AABCS1429B1Z5"
+DEMO_UPI_ID = "sharma.kirana@okaxis"
 DEMO_ADDRESS = "College Street, Kolkata, West Bengal (19)"
 
 
@@ -72,7 +73,11 @@ async def ensure_demo_store(
             ip_address=ip_address,
         )
     else:
-        await _backfill_demo_approval_payloads(db, existing_businesses[0][0].id)
+        existing_biz = existing_businesses[0][0]
+        if not existing_biz.upi_id:
+            existing_biz.upi_id = DEMO_UPI_ID
+            await db.commit()
+        await _backfill_demo_approval_payloads(db, existing_biz.id)
 
     return AuthResponse(
         user=UserResponse.model_validate(user),
@@ -176,6 +181,7 @@ async def _populate_demo_business(
             name=DEMO_BUSINESS_NAME,
             business_type="retail_grocery",
             gstin=DEMO_GSTIN,
+            upi_id=DEMO_UPI_ID,
             address=DEMO_ADDRESS,
             default_branch_name="Main Counter",
             branch_address="14B College Street, Kolkata 700073",

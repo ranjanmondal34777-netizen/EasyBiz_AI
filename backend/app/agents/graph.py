@@ -321,7 +321,7 @@ def build_agent_graph(
                     permitted_agents=state["permitted_agents"],
                     conversation_history=state["conversation_history"],
                 ),
-                timeout=10.0,
+                timeout=8.0,
             )
         except Exception as exc:
             route_res = LLMRouterResult(
@@ -481,7 +481,7 @@ def build_agent_graph(
                     system_prompt=EXECUTIVE_SYNTHESIZER_SYSTEM_PROMPT,
                     user_prompt=user_prompt,
                 ),
-                timeout=12.0,
+                timeout=10.0,
             )
         except Exception as exc:
             provider_name, model_name = (

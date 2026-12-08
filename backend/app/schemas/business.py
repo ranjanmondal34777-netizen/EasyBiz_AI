@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.models.membership import MembershipRole
 
 _GSTIN_PATTERN = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")
+_UPI_ID_PATTERN = re.compile(r"^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$")
 
 
 def _validate_gstin_value(v: Optional[str]) -> Optional[str]:
@@ -21,10 +22,22 @@ def _validate_gstin_value(v: Optional[str]) -> Optional[str]:
     return cleaned
 
 
+def _validate_upi_id_value(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    cleaned = v.strip().lower()
+    if not cleaned:
+        return None
+    if not _UPI_ID_PATTERN.match(cleaned):
+        raise ValueError("UPI ID must be in handle format (e.g. storename@okaxis)")
+    return cleaned
+
+
 class BusinessCreateRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=180)
     business_type: str = Field(default="retail_grocery", min_length=2, max_length=64)
     gstin: Optional[str] = Field(default=None, max_length=15)
+    upi_id: Optional[str] = Field(default=None, max_length=120)
     address: Optional[str] = Field(default=None, max_length=500)
     default_branch_name: str = Field(default="Main Branch", min_length=2, max_length=150)
     branch_address: Optional[str] = Field(default=None, max_length=500)
@@ -34,17 +47,28 @@ class BusinessCreateRequest(BaseModel):
     def normalize_and_validate_gstin(cls, v: Optional[str]) -> Optional[str]:
         return _validate_gstin_value(v)
 
+    @field_validator("upi_id", mode="before")
+    @classmethod
+    def normalize_and_validate_upi_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_upi_id_value(v)
+
 
 class BusinessUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=180)
     business_type: Optional[str] = Field(default=None, min_length=2, max_length=64)
     gstin: Optional[str] = Field(default=None, max_length=15)
+    upi_id: Optional[str] = Field(default=None, max_length=120)
     address: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("gstin", mode="before")
     @classmethod
     def normalize_and_validate_gstin(cls, v: Optional[str]) -> Optional[str]:
         return _validate_gstin_value(v)
+
+    @field_validator("upi_id", mode="before")
+    @classmethod
+    def normalize_and_validate_upi_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_upi_id_value(v)
 
 
 class BranchResponse(BaseModel):
@@ -64,6 +88,7 @@ class BusinessSummaryResponse(BaseModel):
     name: str
     business_type: str
     gstin: Optional[str] = None
+    upi_id: Optional[str] = None
     address: Optional[str] = None
     currency: str
     timezone: str

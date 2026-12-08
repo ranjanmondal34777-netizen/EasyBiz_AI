@@ -90,11 +90,13 @@ class BusinessRepository:
         address: Optional[str],
         default_branch_name: str,
         branch_address: Optional[str],
+        upi_id: Optional[str] = None,
     ) -> Tuple[Business, Branch, Membership]:
         business = Business(
             name=name.strip(),
             business_type=business_type.strip(),
             gstin=gstin,
+            upi_id=upi_id,
             address=address.strip() if address else None,
             currency="INR",
             timezone="Asia/Kolkata",

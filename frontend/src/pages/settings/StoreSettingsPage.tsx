@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Lock,
   MapPin,
+  QrCode,
   Save,
   ShieldCheck,
   Store,
@@ -36,6 +37,7 @@ const BUSINESS_TYPES = [
 ];
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$/;
 
 export function StoreSettingsPage() {
   const {
@@ -58,6 +60,9 @@ export function StoreSettingsPage() {
   );
   const [address, setAddress] = useState(activeSummary?.address ?? "");
   const [gstin, setGstin] = useState(activeSummary?.gstin ?? "");
+  const [upiId, setUpiId] = useState(
+    activeSummary?.upi_id ?? (isDemoSession ? "sharma.kirana@okaxis" : "")
+  );
 
   const [loading, setLoading] = useState(!activeSummary);
   const [saving, setSaving] = useState(false);
@@ -74,12 +79,15 @@ export function StoreSettingsPage() {
       setBusinessType(bizDetail.business_type);
       setAddress(bizDetail.address ?? "");
       setGstin(bizDetail.gstin ?? "");
+      setUpiId(
+        bizDetail.upi_id ?? (isDemoSession ? "sharma.kirana@okaxis" : "")
+      );
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId]);
+  }, [activeBusinessId, isDemoSession]);
 
   useEffect(() => {
     loadDetail();
@@ -103,6 +111,12 @@ export function StoreSettingsPage() {
       return;
     }
 
+    const cleanUpi = upiId.trim().toLowerCase();
+    if (cleanUpi && !UPI_ID_REGEX.test(cleanUpi)) {
+      setError("UPI ID must be a valid VPA handle (e.g. sharma.kirana@okaxis).");
+      return;
+    }
+
     setSaving(true);
     try {
       const updated = await businessApi.update(activeBusinessId, {
@@ -110,6 +124,7 @@ export function StoreSettingsPage() {
         business_type: businessType,
         address: address.trim() || null,
         gstin: cleanGstin || null,
+        upi_id: cleanUpi || null,
       });
       setDetail(updated);
       const refreshedList = await businessApi.list();
@@ -271,6 +286,31 @@ export function StoreSettingsPage() {
                   className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-semibold uppercase text-[#24123A] focus:border-[#24123A] focus:outline-none focus:ring-2 focus:ring-[#FFD76A] disabled:bg-slate-50 disabled:text-slate-600"
                 />
               </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="settings-upi-id"
+                className="block text-xs font-bold uppercase tracking-wide text-slate-600"
+              >
+                Store UPI ID (For Quick POS QR)
+              </label>
+              <div className="relative mt-1.5">
+                <QrCode className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                <input
+                  id="settings-upi-id"
+                  type="text"
+                  maxLength={120}
+                  disabled={!canEdit}
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value.toLowerCase())}
+                  placeholder="sharma.kirana@okaxis"
+                  className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 font-mono text-sm font-semibold text-[#24123A] placeholder:text-slate-400 focus:border-[#24123A] focus:outline-none focus:ring-2 focus:ring-[#FFD76A] disabled:bg-slate-50 disabled:text-slate-600"
+                />
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Encodes live payment QR codes in Quick POS (`upi://pay?pa=...`).
+              </p>
             </div>
 
             <div>

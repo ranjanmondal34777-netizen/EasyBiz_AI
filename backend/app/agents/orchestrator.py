@@ -290,21 +290,43 @@ class AgentOrchestrator:
 
         run.selected_agents = final_state.get("selected_agents", [])
         final_reply = (final_state.get("final_response") or "").strip()
+        agent_outputs = final_state.get("agent_outputs", {})
         if not final_reply:
             freshness_ist = datetime.now(timezone.utc).astimezone(
                 ZoneInfo("Asia/Kolkata")
             ).strftime("%d %b %Y, %I:%M %p IST")
             final_reply = _build_deterministic_fallback_reply(
-                agent_outputs=final_state.get("agent_outputs", {}),
+                agent_outputs=agent_outputs,
                 freshness_ist=freshness_ist,
                 reason=final_state.get("error_message") or "structured summary fallback",
             )
-        if created_approvals and "approval" not in final_reply.lower():
-            final_reply = (
-                f"{final_reply}\n\n"
-                f"**Pending Approval Queued:** {len(created_approvals)} action proposal(s) "
-                f"awaiting your confirmation in **Approvals**."
+        if created_approvals:
+            inv_items = (
+                agent_outputs.get("inventory_agent", {})
+                .get("get_low_stock_products", {})
+                .get("items", [])
             )
+            item_names = [
+                str(it.get("name"))
+                for it in inv_items[:4]
+                if isinstance(it, dict) and it.get("name")
+            ]
+            approval_titles = ", ".join(appr.title for appr in created_approvals)
+            has_approval_ref = "approvals" in final_reply.lower()
+            has_title_ref = any(
+                appr.title.lower() in final_reply.lower() for appr in created_approvals
+            )
+            if not (has_approval_ref and has_title_ref):
+                stock_prefix = (
+                    f"Found {len(inv_items)} low-stock item(s) ({', '.join(item_names)}) and "
+                    if item_names
+                    else ""
+                )
+                final_reply = (
+                    f"{final_reply}\n\n"
+                    f"**Pending Approval Queued:** {stock_prefix}"
+                    f"queued **{approval_titles}** for your review in **Approvals**."
+                )
 
         run.final_response = final_reply
         run.cards = final_state.get("cards", [])
@@ -357,7 +379,9 @@ class AgentOrchestrator:
         return AIChatResponse(
             run_id=run.id,
             conversation_id=conv_id,
-            reply=run.final_response or "",
+            reply=final_reply,
+            message=final_reply,
+            summary=final_reply,
             agents_used=run.selected_agents,
             cards=[AIChatCard.model_validate(c) for c in (run.cards or [])],
             approvals_created=[

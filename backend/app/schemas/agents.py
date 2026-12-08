@@ -31,6 +31,8 @@ class AIChatResponse(BaseModel):
     run_id: uuid.UUID
     conversation_id: str
     reply: str
+    message: Optional[str] = None
+    summary: Optional[str] = None
     agents_used: List[str] = Field(default_factory=list)
     cards: List[AIChatCard] = Field(default_factory=list)
     approvals_created: List[ApprovalResponse] = Field(default_factory=list)

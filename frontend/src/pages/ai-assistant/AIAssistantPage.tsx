@@ -9,11 +9,12 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import {
   aiApi,
   approvalsApi,
+  extractAssistantReplyText,
   extractErrorMessage,
 } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
@@ -46,6 +47,8 @@ const WORKFLOW_ACTIONS: {
   { id: "profit-decline", label: "Analyze Profit Trends" },
 ];
 
+const AI_REQUEST_TIMEOUT_MS = 35000;
+
 interface ChatTurn {
   id: string;
   role: "user" | "assistant";
@@ -56,6 +59,7 @@ interface ChatTurn {
   approvals?: AgentApproval[];
   usedFallback?: boolean;
   totalTokens?: number;
+  isErrorNotice?: boolean;
 }
 
 interface AIAssistantPageProps {
@@ -119,6 +123,7 @@ export function AIAssistantPage({
   const [error, setError] = useState<string | null>(null);
   const [traceRunId, setTraceRunId] = useState<string | null>(null);
   const [approvingId, setApprovingId] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
 
   const loadStatus = useCallback(async () => {
     if (!activeBusinessId) return;
@@ -136,118 +141,135 @@ export function AIAssistantPage({
     loadStatus();
   }, [activeBusinessId, loadStatus]);
 
-  const appendAssistantTurn = useCallback((res: AIChatResponse) => {
-    setConversationId(res.conversation_id);
-    const replyText =
-      (res.reply || "").trim() ||
-      (res.approvals_created && res.approvals_created.length > 0
-        ? `Queued ${res.approvals_created.length} pending proposal(s) for review in Approvals.`
-        : "Completed analysis.");
-    setTurns((prev) => [
-      ...prev,
-      {
-        id: res.run_id,
-        role: "assistant",
-        content: replyText,
-        runId: res.run_id,
-        agentsUsed: res.agents_used,
-        cards: res.cards,
-        approvals: res.approvals_created,
-        usedFallback: res.used_fallback,
-        totalTokens: res.total_tokens,
-      },
-    ]);
-    if (res.approvals_created && res.approvals_created.length > 0) {
-      onApprovalChanged?.();
-    }
-  }, [onApprovalChanged]);
+  const appendAssistantTurn = useCallback(
+    (res: AIChatResponse) => {
+      if (res.conversation_id) {
+        setConversationId(res.conversation_id);
+      }
+      const extractedReply = extractAssistantReplyText(res);
+      const replyText =
+        extractedReply ||
+        (res.approvals_created && res.approvals_created.length > 0
+          ? `Queued ${res.approvals_created.length} pending proposal(s) (${res.approvals_created
+              .map((a) => a.title)
+              .join(", ")}) for review in Approvals.`
+          : res.cards && res.cards.length > 0
+          ? `Completed ${res.cards.map((c) => c.title).join(", ")}.`
+          : "Analysis completed.");
 
-  const sendMessage = useCallback(async (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed || sending) return;
-
-    setError(null);
-    setSending(true);
-    setTurns((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, role: "user", content: trimmed },
-    ]);
-    setInput("");
-
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 30000);
-    try {
-      const res = await aiApi.chat(
+      setTurns((prev) => [
+        ...prev,
         {
-          message: trimmed,
-          conversation_id: conversationId,
+          id: res.run_id || `a-${Date.now()}`,
+          role: "assistant",
+          content: replyText,
+          runId: res.run_id,
+          agentsUsed: res.agents_used,
+          cards: res.cards,
+          approvals: res.approvals_created,
+          usedFallback: res.used_fallback,
+          totalTokens: res.total_tokens,
         },
-        { signal: controller.signal, timeoutMs: 30000 }
+      ]);
+      if (res.approvals_created && res.approvals_created.length > 0) {
+        onApprovalChanged?.();
+      }
+    },
+    [onApprovalChanged]
+  );
+
+  const executeAiTurn = useCallback(
+    async (
+      userContent: string,
+      requestFn: (signal: AbortSignal) => Promise<AIChatResponse>
+    ) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      setError(null);
+      setSending(true);
+      setTurns((prev) => [
+        ...prev,
+        { id: `u-${Date.now()}`, role: "user", content: userContent },
+      ]);
+
+      const controller = new AbortController();
+      let didTimeOut = false;
+      const timeoutId = window.setTimeout(() => {
+        didTimeOut = true;
+        controller.abort();
+      }, AI_REQUEST_TIMEOUT_MS);
+
+      try {
+        const res = await requestFn(controller.signal);
+        appendAssistantTurn(res);
+      } catch (err) {
+        const isTimeout =
+          didTimeOut ||
+          controller.signal.aborted ||
+          (err instanceof Error &&
+            (err.name === "CanceledError" ||
+              err.name === "AbortError" ||
+              err.message.toLowerCase().includes("timeout")));
+        const friendlyMsg = isTimeout
+          ? "The Executive Agent took longer than 35 seconds to respond. If a Purchase Order or action was drafted, you can review it in Approvals—or please retry your question."
+          : `${extractErrorMessage(err)}. Please retry or check Approvals.`;
+        setError(friendlyMsg);
+        setTurns((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: "assistant",
+            content: friendlyMsg,
+            usedFallback: true,
+            isErrorNotice: true,
+          },
+        ]);
+        onApprovalChanged?.();
+      } finally {
+        window.clearTimeout(timeoutId);
+        inFlightRef.current = false;
+        setSending(false);
+      }
+    },
+    [appendAssistantTurn, onApprovalChanged]
+  );
+
+  const sendMessage = useCallback(
+    async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      setInput("");
+      await executeAiTurn(trimmed, (signal) =>
+        aiApi.chat(
+          {
+            message: trimmed,
+            conversation_id: conversationId,
+          },
+          { signal, timeoutMs: AI_REQUEST_TIMEOUT_MS }
+        )
       );
-      appendAssistantTurn(res);
-    } catch (err) {
-      const isTimeout =
-        controller.signal.aborted ||
-        (err instanceof Error &&
-          (err.name === "CanceledError" ||
-            err.name === "AbortError" ||
-            err.message.toLowerCase().includes("timeout")));
-      setError(
-        isTimeout
-          ? "AI Assistant took longer than 30 seconds to respond. Check Approvals in case a draft was queued, or try again."
-          : extractErrorMessage(err)
-      );
-      onApprovalChanged?.();
-    } finally {
-      window.clearTimeout(timeoutId);
-      setSending(false);
-    }
-  }, [appendAssistantTurn, conversationId, onApprovalChanged, sending]);
+    },
+    [conversationId, executeAiTurn]
+  );
 
   useEffect(() => {
-    if (initialPrompt && initialPrompt.trim() && !sending) {
+    if (initialPrompt && initialPrompt.trim() && !inFlightRef.current) {
       const promptToRun = initialPrompt;
       onInitialPromptConsumed?.();
       sendMessage(promptToRun);
     }
-  }, [initialPrompt, onInitialPromptConsumed, sending, sendMessage]);
+  }, [initialPrompt, onInitialPromptConsumed, sendMessage]);
 
   const triggerWorkflow = async (
     wfId: (typeof WORKFLOW_ACTIONS)[number]["id"],
     label: string
   ) => {
-    if (sending) return;
-    setError(null);
-    setSending(true);
-    setTurns((prev) => [
-      ...prev,
-      { id: `wf-${Date.now()}`, role: "user", content: `Run workflow: ${label}` },
-    ]);
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 30000);
-    try {
-      const res = await aiApi.runWorkflow(wfId, undefined, {
-        signal: controller.signal,
-        timeoutMs: 30000,
-      });
-      appendAssistantTurn(res);
-    } catch (err) {
-      const isTimeout =
-        controller.signal.aborted ||
-        (err instanceof Error &&
-          (err.name === "CanceledError" ||
-            err.name === "AbortError" ||
-            err.message.toLowerCase().includes("timeout")));
-      setError(
-        isTimeout
-          ? "Workflow timed out after 30 seconds. Check Approvals in case a proposal was queued, or retry."
-          : extractErrorMessage(err)
-      );
-      onApprovalChanged?.();
-    } finally {
-      window.clearTimeout(timeoutId);
-      setSending(false);
-    }
+    await executeAiTurn(`Run workflow: ${label}`, (signal) =>
+      aiApi.runWorkflow(wfId, undefined, {
+        signal,
+        timeoutMs: AI_REQUEST_TIMEOUT_MS,
+      })
+    );
   };
 
   const handleInlineApprove = async (turnId: string, approval: AgentApproval) => {

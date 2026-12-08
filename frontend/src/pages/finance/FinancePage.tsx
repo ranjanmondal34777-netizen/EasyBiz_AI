@@ -1,6 +1,8 @@
 import {
+  BookOpen,
   CheckCircle2,
   IndianRupee,
+  MessageCircle,
   Plus,
   Scale,
 } from "lucide-react";
@@ -20,15 +22,24 @@ import type {
   JournalEntry,
 } from "../../types/api";
 import { formatINR } from "../../utils/format";
+import { openWhatsAppPaymentReminder } from "../../utils/whatsapp";
+import { CustomerKhataDrawer } from "../customers/CustomerKhataDrawer";
 
 export function FinancePage() {
-  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const { activeBusinessId, businesses, user, isDemo } = useAuthStore();
+  const activeBusiness =
+    businesses.find((b) => b.id === activeBusinessId) ?? null;
+  const isDemoSession =
+    isDemo || user?.email.toLowerCase() === "demo@easybiz.in";
+  const storeUpiId =
+    activeBusiness?.upi_id || (isDemoSession ? "sharma.kirana@okaxis" : null);
   const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
   const initialCache = getTabCache(activeBusinessId, "finance");
 
   const [tab, setTab] = useState<"expenses" | "receivables" | "ledger">(
     "expenses"
   );
+  const [khataCustomerId, setKhataCustomerId] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<Account[]>(
     initialCache?.accounts ?? []
   );
@@ -163,7 +174,12 @@ export function FinancePage() {
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Receivables ({report?.receivables.open_invoices_count ?? 0})
+            Receivables (
+            {(report?.receivables.open_invoices_count ?? 0) +
+              (report?.receivables.khata_customers?.filter(
+                (k) => Number(k.pos_credit_balance) > 0
+              ).length ?? 0)}
+            )
           </button>
           <button
             type="button"
@@ -361,7 +377,7 @@ export function FinancePage() {
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-semibold uppercase text-slate-400">
-                Overdue
+                Overdue Invoices
               </p>
               <p className="mt-1 text-2xl font-bold text-red-600">
                 {formatINR(report.receivables.overdue_amount)}
@@ -369,13 +385,98 @@ export function FinancePage() {
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-semibold uppercase text-slate-400">
-                Open Invoices
+                Active Khata &amp; Invoices
               </p>
               <p className="mt-1 text-2xl font-bold text-slate-900">
-                {report.receivables.open_invoices_count}
+                {report.receivables.khata_customers?.length ??
+                  report.receivables.open_invoices_count}
               </p>
             </div>
           </div>
+
+          {/* Customer Khata Dues (Udhaar + Invoices) */}
+          {report.receivables.khata_customers &&
+            report.receivables.khata_customers.length > 0 && (
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-100 px-4 py-3">
+                  <h3 className="text-sm font-extrabold text-[#24123A]">
+                    Customer Khata Balances
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Record partial/full payments or send 1-click WhatsApp
+                    reminders
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                    <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Customer</th>
+                        <th className="px-4 py-3 text-right">POS Udhaar</th>
+                        <th className="px-4 py-3 text-right">Invoice Due</th>
+                        <th className="px-4 py-3 text-right">
+                          Total Pending
+                        </th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {report.receivables.khata_customers.map((kc) => (
+                        <tr key={kc.customer_id} className="hover:bg-slate-50">
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-slate-900">
+                              {kc.customer_name}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {kc.customer_phone ?? "No phone"}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                            {formatINR(kc.pos_credit_balance)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                            {formatINR(kc.invoice_due_balance)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-extrabold tabular-nums text-[#9F1239]">
+                            {formatINR(kc.total_outstanding)}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setKhataCustomerId(kc.customer_id)
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#24123A] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#3A2159]"
+                              >
+                                <BookOpen className="h-3.5 w-3.5 text-[#FFD76A]" />
+                                Record Payment
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openWhatsAppPaymentReminder({
+                                    customerName: kc.customer_name,
+                                    customerPhone: kc.customer_phone,
+                                    pendingAmount: kc.total_outstanding,
+                                    storeName: activeBusiness?.name,
+                                    storeUpiId,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#1F7A5A] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#176047]"
+                              >
+                                <MessageCircle className="h-3.5 w-3.5" />
+                                WhatsApp Reminder
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             {report.receivables.items.length === 0 ? (
@@ -575,6 +676,14 @@ export function FinancePage() {
           </div>
         </div>
       )}
+
+      <CustomerKhataDrawer
+        customerId={khataCustomerId}
+        onClose={() => setKhataCustomerId(null)}
+        onUpdated={() => {
+          loadData();
+        }}
+      />
     </div>
   );
 }

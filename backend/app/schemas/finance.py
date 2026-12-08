@@ -110,11 +110,21 @@ class ReceivableItem(BaseModel):
     is_overdue: bool
 
 
+class CustomerKhataReceivableItem(BaseModel):
+    customer_id: uuid.UUID
+    customer_name: str
+    customer_phone: Optional[str] = None
+    pos_credit_balance: Decimal
+    invoice_due_balance: Decimal
+    total_outstanding: Decimal
+
+
 class ReceivablesReport(BaseModel):
     total_outstanding: Decimal
     overdue_amount: Decimal
     open_invoices_count: int
     items: List[ReceivableItem] = Field(default_factory=list)
+    khata_customers: List[CustomerKhataReceivableItem] = Field(default_factory=list)
 
 
 class ExpenseBreakdownItem(BaseModel):

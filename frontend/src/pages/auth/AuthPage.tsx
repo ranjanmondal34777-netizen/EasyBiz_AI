@@ -169,6 +169,7 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
                   name: createdBiz.name,
                   business_type: createdBiz.business_type,
                   gstin: createdBiz.gstin,
+                  upi_id: createdBiz.upi_id ?? null,
                   address: createdBiz.address,
                   currency: createdBiz.currency,
                   timezone: createdBiz.timezone,

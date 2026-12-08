@@ -1,13 +1,24 @@
 import {
   CheckCircle2,
   Plus,
+  QrCode,
+  Receipt,
   RotateCcw,
   Search,
   ShoppingCart,
   Trash2,
   X,
 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import {
+  FormEvent,
+  KeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   extractErrorMessage,
@@ -27,6 +38,7 @@ import type {
   Sale,
 } from "../../types/api";
 import { formatDateTimeIST, formatINR, formatQty } from "../../utils/format";
+import { BillReceiptModal } from "./BillReceiptModal";
 
 interface CartLine {
   product: Product;
@@ -34,8 +46,18 @@ interface CartLine {
   discount_amount: string;
 }
 
+const POS_PAYMENT_MODES: { id: PaymentMethod; label: string }[] = [
+  { id: "cash", label: "Cash" },
+  { id: "upi", label: "UPI QR" },
+  { id: "credit", label: "Credit (Udhaar)" },
+];
+
 export function SalesPage() {
-  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const { activeBusinessId, businesses, user, isDemo } = useAuthStore();
+  const activeBusiness =
+    businesses.find((b) => b.id === activeBusinessId) ?? null;
+  const isDemoSession =
+    isDemo || user?.email.toLowerCase() === "demo@easybiz.in";
   const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
   const initialCache = getTabCache(activeBusinessId, "sales");
   const initialCatalog = inventoryApi.getCachedProducts();
@@ -63,10 +85,47 @@ export function SalesPage() {
   const [notes, setNotes] = useState("");
   const [submittingSale, setSubmittingSale] = useState(false);
 
+  // Post-Sale Receipt modal
+  const [receiptSale, setReceiptSale] = useState<{
+    sale: Sale;
+    customerPhone: string | null;
+  } | null>(null);
+
   // Detail / Refund modal
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
   const [refundReason, setRefundReason] = useState("");
   const [refunding, setRefunding] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (tab !== "pos" || selectedSale || receiptSale) return;
+      if (e.key === "F2") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+      if (e.key === "/") {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [tab, selectedSale, receiptSale]);
 
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
@@ -184,9 +243,46 @@ export function SalesPage() {
     };
   }, [cart, orderDiscount]);
 
+  const storeUpiId =
+    activeBusiness?.upi_id || (isDemoSession ? "sharma.kirana@okaxis" : "");
+  const upiUri =
+    paymentMethod === "upi" && totals.total > 0 && storeUpiId
+      ? `upi://pay?pa=${encodeURIComponent(storeUpiId)}&pn=${encodeURIComponent(
+          activeBusiness?.name ?? "EasyBiz Store"
+        )}&am=${totals.total.toFixed(2)}&cu=INR`
+      : "";
+
+  const handleSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const q = search.trim().toLowerCase();
+    if (!q) return;
+
+    const exactMatch = products.find(
+      (p) =>
+        p.sku.toLowerCase() === q ||
+        (p.barcode && p.barcode.toLowerCase() === q)
+    );
+    const candidate =
+      exactMatch ?? (filteredProducts.length === 1 ? filteredProducts[0] : null);
+    if (!candidate) return;
+
+    if (Number(candidate.current_stock) <= 0) {
+      setError(`"${candidate.name}" is currently out of stock.`);
+      return;
+    }
+    addToCart(candidate);
+    setSearch("");
+  };
+
   const handleCompleteSale = async (e: FormEvent) => {
     e.preventDefault();
     if (cart.length === 0) return;
+    if (paymentMethod === "credit" && !customerId) {
+      setError("Please select a Customer before completing a Credit (Udhaar) sale.");
+      return;
+    }
+    const pickedCustomer = customers.find((c) => c.id === customerId) ?? null;
     setSubmittingSale(true);
     setError(null);
     setSuccessMsg(null);
@@ -209,6 +305,10 @@ export function SalesPage() {
       setSuccessMsg(
         `Sale ${created.sale_number} recorded (${formatINR(created.total_amount)})`
       );
+      setReceiptSale({
+        sale: created,
+        customerPhone: pickedCustomer?.phone ?? null,
+      });
       await loadData();
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -292,12 +392,17 @@ export function SalesPage() {
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search products by name, SKU, or barcode..."
-                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm shadow-sm focus:border-brand-500 focus:outline-none"
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Scan barcode or search by name / SKU (Press F2 or /)..."
+                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-20 text-sm shadow-sm focus:border-[#24123A] focus:outline-none focus:ring-2 focus:ring-[#FFD76A]"
               />
+              <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
+                F2 / /
+              </span>
             </div>
 
             {loading ? (
@@ -368,14 +473,27 @@ export function SalesPage() {
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Customer
+                  Customer{" "}
+                  {paymentMethod === "credit" && (
+                    <span className="font-bold text-[#9F1239]">
+                      * (Required for Credit)
+                    </span>
+                  )}
                 </label>
                 <select
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className={`w-full rounded-lg border bg-white px-3 py-2 text-sm ${
+                    paymentMethod === "credit" && !customerId
+                      ? "border-[#FF5C8A] ring-1 ring-[#FF5C8A]/30"
+                      : "border-slate-300"
+                  }`}
                 >
-                  <option value="">Walk-in Customer</option>
+                  <option value="">
+                    {paymentMethod === "credit"
+                      ? "Select customer for Udhaar..."
+                      : "Walk-in Customer"}
+                  </option>
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} {c.phone ? `(${c.phone})` : ""}
@@ -456,7 +574,7 @@ export function SalesPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
                     Order Discount (₹)
@@ -472,60 +590,114 @@ export function SalesPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Payment Method
+                    Notes (optional)
                   </label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) =>
-                      setPaymentMethod(e.target.value as PaymentMethod)
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  >
-                    <option value="cash">Cash</option>
-                    <option value="upi">UPI</option>
-                    <option value="card">Card</option>
-                    <option value="bank_transfer">Bank Transfer</option>
-                    <option value="credit">Credit</option>
-                  </select>
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Bill note or UPI ref"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
                 </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Notes (optional)
-                </label>
-                <input
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Bill note or UPI ref"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                />
               </div>
             </div>
 
-            <div className="mt-4 space-y-2 border-t border-slate-200 pt-4 text-sm">
-              <div className="flex justify-between text-slate-600">
-                <span>Subtotal</span>
-                <span>{formatINR(totals.subtotal)}</span>
+            <div className="mt-4 space-y-3 border-t border-slate-200 pt-4 text-sm">
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-slate-600">
+                  <span>Subtotal</span>
+                  <span>{formatINR(totals.subtotal)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Discount</span>
+                  <span>-{formatINR(totals.discount)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Tax</span>
+                  <span>{formatINR(totals.tax)}</span>
+                </div>
+                <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-bold text-slate-900">
+                  <span>Total</span>
+                  <span>{formatINR(totals.total)}</span>
+                </div>
               </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Discount</span>
-                <span>-{formatINR(totals.discount)}</span>
+
+              {/* 3-Way Payment Mode Selector */}
+              <div>
+                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Payment Mode
+                </p>
+                <div
+                  className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#FFF4E0] p-1"
+                  role="radiogroup"
+                  aria-label="Payment mode"
+                >
+                  {POS_PAYMENT_MODES.map((mode) => {
+                    const selected = paymentMethod === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setPaymentMethod(mode.id);
+                          setError(null);
+                        }}
+                        className={`rounded-lg px-2 py-2 text-xs font-bold transition ${
+                          selected
+                            ? "bg-[#24123A] text-white shadow-sm"
+                            : "text-[#24123A]/80 hover:bg-white/70"
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Tax</span>
-                <span>{formatINR(totals.tax)}</span>
-              </div>
-              <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-bold text-slate-900">
-                <span>Total</span>
-                <span>{formatINR(totals.total)}</span>
-              </div>
+
+              {/* Dynamic UPI QR Panel */}
+              {paymentMethod === "upi" && totals.total > 0 && (
+                <div className="rounded-2xl border border-[#2EC4A6]/40 bg-[#FFFDF7] p-3.5 text-center">
+                  {upiUri ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <div className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+                        <QRCodeSVG
+                          value={upiUri}
+                          size={148}
+                          level="M"
+                          includeMargin
+                        />
+                      </div>
+                      <div>
+                        <p className="inline-flex items-center gap-1 text-xs font-extrabold text-[#24123A]">
+                          <QrCode className="h-3.5 w-3.5 text-[#1F7A5A]" />
+                          Pay {formatINR(totals.total)} via UPI
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                          {storeUpiId}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs font-medium text-amber-800">
+                      Add your Store UPI ID in <strong>Store Settings</strong> to
+                      display a scannable payment QR code.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <button
                 type="submit"
-                disabled={cart.length === 0 || submittingSale}
-                className="mt-2 w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-50"
+                disabled={
+                  cart.length === 0 ||
+                  submittingSale ||
+                  (paymentMethod === "credit" && !customerId)
+                }
+                className="w-full rounded-xl bg-[#24123A] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#3A2159] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submittingSale ? "Recording Sale..." : "Complete Sale"}
               </button>
@@ -583,16 +755,34 @@ export function SalesPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedSale(sale);
-                            setRefundReason("");
-                          }}
-                          className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          View / Refund
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const matchedCust = customers.find(
+                                (c) => c.id === sale.customer_id
+                              );
+                              setReceiptSale({
+                                sale,
+                                customerPhone: matchedCust?.phone ?? null,
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-[#FFF4E0]"
+                          >
+                            <Receipt className="h-3.5 w-3.5" />
+                            Receipt
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSale(sale);
+                              setRefundReason("");
+                            }}
+                            className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            View / Refund
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -706,6 +896,14 @@ export function SalesPage() {
           </div>
         </div>
       )}
+
+      {/* Post-Sale Thermal Receipt & WhatsApp Share Modal */}
+      <BillReceiptModal
+        sale={receiptSale?.sale ?? null}
+        store={activeBusiness}
+        customerPhone={receiptSale?.customerPhone}
+        onClose={() => setReceiptSale(null)}
+      />
     </div>
   );
 }

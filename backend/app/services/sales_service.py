@@ -3,12 +3,14 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, List, Optional
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException, ConflictError, NotFoundError
 from app.core.tenant_context import TenantContext
 from app.models.inventory import MovementType
-from app.models.sales import Refund, Sale, SaleItem, SaleStatus
+from app.models.parties import Customer
+from app.models.sales import PaymentMethod, Refund, Sale, SaleItem, SaleStatus
 from app.repositories.audit_repo import AuditRepository
 from app.repositories.catalog_repo import CatalogRepository
 from app.repositories.inventory_repo import InventoryRepository
@@ -21,6 +23,7 @@ from app.schemas.sales import (
     SaleItemResponse,
     SaleResponse,
 )
+from app.services.ledger_service import LedgerService
 
 TWO_PLACES = Decimal("0.01")
 
@@ -37,6 +40,7 @@ class SalesService:
         self.inventory = InventoryRepository(db)
         self.parties = PartiesRepository(db)
         self.audit = AuditRepository(db)
+        self.ledger = LedgerService(db)
 
     async def create_sale(
         self,
@@ -64,9 +68,25 @@ class SalesService:
         if warehouse is None:
             raise NotFoundError("Warehouse not found")
 
-        # Resolve optional customer
+        # Resolve optional customer (required for Credit / Udhaar)
+        if payload.payment_method == PaymentMethod.CREDIT and payload.customer_id is None:
+            raise AppException(
+                message="A customer must be selected for Credit (Udhaar) sales",
+                status_code=422,
+                code="customer_required_for_credit",
+            )
+        customer: Optional[Customer] = None
         if payload.customer_id is not None:
-            customer = await self.parties.get_customer(tenant, payload.customer_id)
+            cust_stmt = (
+                select(Customer)
+                .where(
+                    Customer.id == payload.customer_id,
+                    Customer.business_id == tenant.business_id,
+                )
+            )
+            if payload.payment_method == PaymentMethod.CREDIT:
+                cust_stmt = cust_stmt.with_for_update()
+            customer = (await self.db.execute(cust_stmt)).scalar_one_or_none()
             if customer is None:
                 raise NotFoundError("Customer not found")
 
@@ -180,6 +200,13 @@ class SalesService:
             si.sale_id = sale.id
             self.db.add(si)
 
+        # Increment customer Khata balance and post AR ledger entry for Credit (Udhaar) sales
+        if payload.payment_method == PaymentMethod.CREDIT and customer is not None:
+            customer.outstanding_balance = _q2(
+                (customer.outstanding_balance or Decimal("0.00")) + sale.total_amount
+            )
+            await self.ledger.post_credit_sale_receivable(tenant, sale)
+
         # Deduct stock & record immutable stock movements
         for pid in sorted(requested_by_product.keys()):
             qty = requested_by_product[pid]
@@ -280,6 +307,29 @@ class SalesService:
             )
 
         sale.status = SaleStatus.REFUNDED
+
+        if (
+            sale.payment_method == PaymentMethod.CREDIT
+            and sale.customer_id is not None
+        ):
+            cust_stmt = (
+                select(Customer)
+                .where(
+                    Customer.id == sale.customer_id,
+                    Customer.business_id == tenant.business_id,
+                )
+                .with_for_update()
+            )
+            credit_cust = (await self.db.execute(cust_stmt)).scalar_one_or_none()
+            if credit_cust is not None:
+                credit_cust.outstanding_balance = max(
+                    Decimal("0.00"),
+                    _q2(
+                        (credit_cust.outstanding_balance or Decimal("0.00"))
+                        - sale.total_amount
+                    ),
+                )
+            await self.ledger.post_credit_sale_refund(tenant, sale, refund)
 
         await self.audit.append(
             action="sale.refunded",

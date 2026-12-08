@@ -14,6 +14,7 @@ class Business(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         String(64), nullable=False, default="retail_grocery", server_default="retail_grocery"
     )
     gstin: Mapped[Optional[str]] = mapped_column(String(15), nullable=True)
+    upi_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     currency: Mapped[str] = mapped_column(
         String(3), nullable=False, default="INR", server_default="INR"

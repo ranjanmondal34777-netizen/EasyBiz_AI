@@ -18,6 +18,8 @@ from app.models.finance import (
     JournalEntryStatus,
     JournalLine,
 )
+from app.models.parties import CustomerPayment
+from app.models.sales import Refund, Sale
 from app.services.tax_service import q2
 
 
@@ -326,4 +328,141 @@ class LedgerService:
             lines=lines,
             reference_type="credit_note",
             reference_id=str(credit_note.id),
+        )
+
+    async def post_credit_sale_receivable(
+        self, tenant: TenantContext, sale: Sale
+    ) -> JournalEntry:
+        accounts = await self.get_system_accounts_by_code(tenant)
+        ar = await self._require_account(accounts, "1100")
+        sales_rev = await self._require_account(accounts, "4001")
+        out_cgst = await self._require_account(accounts, "2101")
+        out_sgst = await self._require_account(accounts, "2102")
+
+        net_revenue = q2(sale.total_amount - sale.tax_amount)
+        lines = [
+            LedgerPostingLine(
+                account_id=ar.id,
+                debit_amount=sale.total_amount,
+                description=f"Credit Udhaar receivable for {sale.sale_number}",
+            ),
+            LedgerPostingLine(
+                account_id=sales_rev.id,
+                credit_amount=net_revenue,
+                description=f"Credit sale revenue for {sale.sale_number}",
+            ),
+        ]
+        if sale.tax_amount > Decimal("0.00"):
+            cgst = q2(sale.tax_amount / Decimal("2"))
+            sgst = q2(sale.tax_amount - cgst)
+            if cgst > Decimal("0.00"):
+                lines.append(
+                    LedgerPostingLine(
+                        account_id=out_cgst.id,
+                        credit_amount=cgst,
+                        description=f"Output CGST on {sale.sale_number}",
+                    )
+                )
+            if sgst > Decimal("0.00"):
+                lines.append(
+                    LedgerPostingLine(
+                        account_id=out_sgst.id,
+                        credit_amount=sgst,
+                        description=f"Output SGST on {sale.sale_number}",
+                    )
+                )
+
+        return await self.post_entry(
+            tenant,
+            entry_date=sale.created_at.date() if sale.created_at else datetime.now(timezone.utc).date(),
+            memo=f"POS Credit (Udhaar) {sale.sale_number}",
+            lines=lines,
+            reference_type="sale",
+            reference_id=str(sale.id),
+        )
+
+    async def post_credit_sale_refund(
+        self, tenant: TenantContext, sale: Sale, refund: Refund
+    ) -> JournalEntry:
+        accounts = await self.get_system_accounts_by_code(tenant)
+        ar = await self._require_account(accounts, "1100")
+        sales_rev = await self._require_account(accounts, "4001")
+        out_cgst = await self._require_account(accounts, "2101")
+        out_sgst = await self._require_account(accounts, "2102")
+
+        net_revenue = q2(sale.total_amount - sale.tax_amount)
+        lines = [
+            LedgerPostingLine(
+                account_id=sales_rev.id,
+                debit_amount=net_revenue,
+                description=f"Credit sale refund revenue reversal {sale.sale_number}",
+            ),
+            LedgerPostingLine(
+                account_id=ar.id,
+                credit_amount=sale.total_amount,
+                description=f"AR credit for refunded Udhaar {sale.sale_number}",
+            ),
+        ]
+        if sale.tax_amount > Decimal("0.00"):
+            cgst = q2(sale.tax_amount / Decimal("2"))
+            sgst = q2(sale.tax_amount - cgst)
+            if cgst > Decimal("0.00"):
+                lines.append(
+                    LedgerPostingLine(
+                        account_id=out_cgst.id,
+                        debit_amount=cgst,
+                        description=f"CGST reversal on refunded {sale.sale_number}",
+                    )
+                )
+            if sgst > Decimal("0.00"):
+                lines.append(
+                    LedgerPostingLine(
+                        account_id=out_sgst.id,
+                        debit_amount=sgst,
+                        description=f"SGST reversal on refunded {sale.sale_number}",
+                    )
+                )
+
+        return await self.post_entry(
+            tenant,
+            entry_date=datetime.now(timezone.utc).date(),
+            memo=f"Refund POS Credit {sale.sale_number}",
+            lines=lines,
+            reference_type="refund",
+            reference_id=str(refund.id),
+        )
+
+    async def post_customer_payment_received(
+        self,
+        tenant: TenantContext,
+        payment: CustomerPayment,
+        *,
+        customer_name: str,
+    ) -> JournalEntry:
+        accounts = await self.get_system_accounts_by_code(tenant)
+        cash_or_bank_code = (
+            "1001" if payment.payment_method == InvoicePaymentMethod.CASH else "1002"
+        )
+        cash_or_bank = await self._require_account(accounts, cash_or_bank_code)
+        ar = await self._require_account(accounts, "1100")
+
+        lines = [
+            LedgerPostingLine(
+                account_id=cash_or_bank.id,
+                debit_amount=payment.amount,
+                description=f"Khata payment ({payment.payment_method.value}) from {customer_name}",
+            ),
+            LedgerPostingLine(
+                account_id=ar.id,
+                credit_amount=payment.amount,
+                description=f"Khata receivable settled for {customer_name}",
+            ),
+        ]
+        return await self.post_entry(
+            tenant,
+            entry_date=payment.payment_date,
+            memo=f"Khata Payment - {customer_name}",
+            lines=lines,
+            reference_type="customer_payment",
+            reference_id=str(payment.id),
         )

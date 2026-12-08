@@ -71,6 +71,7 @@ async def test_api_health_and_isolated_demo_store_end_to_end(
     demo_businesses = biz_list_res.json()
     assert len(demo_businesses) == 1
     assert demo_businesses[0]["name"] == "Sharma Kirana & General Store"
+    assert demo_businesses[0]["upi_id"] == "sharma.kirana@okaxis"
     demo_biz_id = demo_businesses[0]["id"]
     demo_headers = {
         "Authorization": f"Bearer {demo_token}",
@@ -139,21 +140,146 @@ async def test_api_health_and_isolated_demo_store_end_to_end(
     real_patch = await client.patch(
         f"/api/v1/businesses/{real_biz_id}",
         headers=real_headers,
-        json={"name": "Real Private Store Updated", "address": "Maharashtra (27)"},
+        json={
+            "name": "Real Private Store Updated",
+            "address": "Maharashtra (27)",
+            "upi_id": "realstore@ybl",
+        },
     )
     assert real_patch.status_code == 200, real_patch.text
     assert real_patch.json()["name"] == "Real Private Store Updated"
     assert real_patch.json()["address"] == "Maharashtra (27)"
+    assert real_patch.json()["upi_id"] == "realstore@ybl"
 
-    # 6. AI chat returns structured non-empty reply & low-stock insights
+    # 5b. Complete a UPI QR sale in Demo Store and verify receipt fields + stock deduction
+    sugar_prod = next(p for p in prods if p["sku"] == "SUGAR_1KG")
+    upi_sale_res = await client.post(
+        "/api/v1/sales",
+        headers=demo_headers,
+        json={
+            "payment_method": "upi",
+            "discount_amount": "0.00",
+            "notes": "UPI QR counter checkout",
+            "items": [
+                {
+                    "product_id": sugar_prod["id"],
+                    "quantity": "2.000",
+                    "discount_amount": "0.00",
+                }
+            ],
+        },
+    )
+    assert upi_sale_res.status_code == 201, upi_sale_res.text
+    upi_sale = upi_sale_res.json()
+    assert upi_sale["payment_method"] == "upi"
+    assert Decimal(upi_sale["total_amount"]) > Decimal("0")
+    assert Decimal(upi_sale["tax_amount"]) > Decimal("0")
+    assert len(upi_sale["items"]) == 1
+    assert upi_sale["items"][0]["sku"] == "SUGAR_1KG"
+
+    # 5c. Credit (Udhaar) sale for Anita Das -> Khata ledger -> partial payment -> Receivables sync
+    custs = (await client.get("/api/v1/customers", headers=demo_headers)).json()
+    anita = next(c for c in custs if c["name"] == "Anita Das")
+    anita_initial_bal = Decimal(anita["outstanding_balance"])
+    assert anita_initial_bal > Decimal("0")
+
+    tea_prod = next(p for p in prods if p["sku"] == "TEA_250G")
+    summary_before = (
+        await client.get("/api/v1/finance/reports/summary", headers=demo_headers)
+    ).json()
+    rec_before = Decimal(summary_before["receivables"]["total_outstanding"])
+
+    credit_sale_res = await client.post(
+        "/api/v1/sales",
+        headers=demo_headers,
+        json={
+            "customer_id": anita["id"],
+            "payment_method": "credit",
+            "discount_amount": "0.00",
+            "notes": "Anita Das monthly tea Udhaar",
+            "items": [
+                {
+                    "product_id": tea_prod["id"],
+                    "quantity": "2.000",
+                    "discount_amount": "0.00",
+                }
+            ],
+        },
+    )
+    assert credit_sale_res.status_code == 201, credit_sale_res.text
+    credit_sale = credit_sale_res.json()
+    credit_total = Decimal(credit_sale["total_amount"])
+    assert credit_sale["payment_method"] == "credit"
+    assert credit_total > Decimal("0")
+
+    anita_detail = (
+        await client.get(f"/api/v1/customers/{anita['id']}", headers=demo_headers)
+    ).json()
+    assert Decimal(anita_detail["outstanding_balance"]) == anita_initial_bal + credit_total
+    assert Decimal(anita_detail["khata_summary"]["pos_credit_balance"]) == credit_total
+    assert Decimal(anita_detail["khata_summary"]["invoice_due_balance"]) == anita_initial_bal
+    assert any(
+        e["entry_type"] == "credit_sale" and e["reference_number"] == credit_sale["sale_number"]
+        for e in anita_detail["khata_entries"]
+    )
+
+    summary_after_credit = (
+        await client.get("/api/v1/finance/reports/summary", headers=demo_headers)
+    ).json()
+    assert Decimal(summary_after_credit["receivables"]["total_outstanding"]) == rec_before + credit_total
+    assert any(
+        k["customer_id"] == anita["id"] and Decimal(k["pos_credit_balance"]) == credit_total
+        for k in summary_after_credit["receivables"]["khata_customers"]
+    )
+
+    # Record partial payment (₹100.00) via UPI
+    partial_amt = Decimal("100.00")
+    pay_res = await client.post(
+        f"/api/v1/customers/{anita['id']}/payments",
+        headers=demo_headers,
+        json={
+            "amount": str(partial_amt),
+            "payment_method": "upi",
+            "notes": "Part payment via GPay",
+        },
+    )
+    assert pay_res.status_code == 201, pay_res.text
+    after_pay = pay_res.json()
+    expected_rem = anita_initial_bal + credit_total - partial_amt
+    assert Decimal(after_pay["outstanding_balance"]) == expected_rem
+    assert Decimal(after_pay["khata_summary"]["total_paid"]) >= partial_amt
+    assert any(e["entry_type"] == "payment" for e in after_pay["khata_entries"])
+
+    # Verify Finance Receivables & balanced Trial Balance
+    summary_after_pay = (
+        await client.get("/api/v1/finance/reports/summary", headers=demo_headers)
+    ).json()
+    assert Decimal(summary_after_pay["receivables"]["total_outstanding"]) == rec_before + credit_total - partial_amt
+    assert summary_after_pay["trial_balance_check"]["is_balanced"] is True
+
+    # 6. AI chat returns structured non-empty reply & normalized message/summary keys
     ai_res = await client.post(
         "/api/v1/ai/chat",
         headers=demo_headers,
         json={"message": "Check low-stock items"},
     )
     assert ai_res.status_code == 200, ai_res.text
-    assert len(ai_res.json()["reply"].strip()) > 0
-    assert "inventory_agent" in ai_res.json()["agents_used"]
+    ai_body = ai_res.json()
+    assert len(ai_body["reply"].strip()) > 0
+    assert ai_body["message"] == ai_body["reply"]
+    assert ai_body["summary"] == ai_body["reply"]
+    assert "inventory_agent" in ai_body["agents_used"]
+
+    wf_res = await client.post(
+        "/api/v1/ai/workflows/low-stock-purchasing",
+        headers=demo_headers,
+    )
+    assert wf_res.status_code == 200, wf_res.text
+    wf_body = wf_res.json()
+    assert len(wf_body["reply"].strip()) > 0
+    assert wf_body["message"] == wf_body["reply"]
+    assert len(wf_body["approvals_created"]) >= 1
+    assert "approvals" in wf_body["reply"].lower()
 
     # 7. Strict cross-tenant isolation in both directions (403 Forbidden)
     assert (

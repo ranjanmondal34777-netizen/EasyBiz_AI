@@ -1,4 +1,4 @@
-import { Plus, Search, User, X } from "lucide-react";
+import { BookOpen, MessageCircle, Plus, Search, User, X } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { extractErrorMessage, partiesApi } from "../../services/apiClient";
@@ -9,9 +9,17 @@ import {
 } from "../../stores/dashboardCacheStore";
 import type { Customer, CustomerDetail } from "../../types/api";
 import { formatDateTimeIST, formatINR } from "../../utils/format";
+import { openWhatsAppPaymentReminder } from "../../utils/whatsapp";
+import { CustomerKhataDrawer } from "./CustomerKhataDrawer";
 
 export function CustomersPage() {
-  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const { activeBusinessId, businesses, user, isDemo } = useAuthStore();
+  const activeBusiness =
+    businesses.find((b) => b.id === activeBusinessId) ?? null;
+  const isDemoSession =
+    isDemo || user?.email.toLowerCase() === "demo@easybiz.in";
+  const storeUpiId =
+    activeBusiness?.upi_id || (isDemoSession ? "sharma.kirana@okaxis" : null);
   const setTabCache = useDashboardCacheStore((s) => s.setTabCache);
   const initialCache = getTabCache(activeBusinessId, "customers");
 
@@ -21,6 +29,7 @@ export function CustomersPage() {
   const [selectedDetail, setSelectedDetail] = useState<CustomerDetail | null>(
     null
   );
+  const [khataCustomerId, setKhataCustomerId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +75,7 @@ export function CustomersPage() {
 
   const handleSelectCustomer = async (customerId: string) => {
     setError(null);
+    setKhataCustomerId(customerId);
     try {
       const detail = await partiesApi.getCustomer(customerId);
       setSelectedDetail(detail);
@@ -157,28 +167,43 @@ export function CustomersPage() {
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {customers.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => handleSelectCustomer(c.id)}
-                    className={`flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-slate-50 ${
-                      selectedDetail?.id === c.id ? "bg-brand-50/50" : ""
-                    }`}
-                  >
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">
-                        {c.name}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {c.phone ?? "No phone"} {c.email ? `· ${c.email}` : ""}
-                      </p>
+                {customers.map((c) => {
+                  const due = Number(c.outstanding_balance ?? 0);
+                  return (
+                    <div
+                      key={c.id}
+                      onClick={() => handleSelectCustomer(c.id)}
+                      className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-slate-50 ${
+                        selectedDetail?.id === c.id ? "bg-brand-50/50" : ""
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {c.name}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {c.phone ?? "No phone"}{" "}
+                          {c.email ? `· ${c.email}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {due > 0 ? (
+                          <span className="rounded-full bg-[#FF5C8A]/15 px-2.5 py-0.5 text-xs font-extrabold tabular-nums text-[#9F1239]">
+                            Due {formatINR(due)}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                            Settled
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#24123A]">
+                          <BookOpen className="h-3.5 w-3.5 text-[#1F7A5A]" />
+                          Khata →
+                        </span>
+                      </div>
                     </div>
-                    <span className="text-xs font-medium text-brand-600">
-                      View history →
-                    </span>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -203,23 +228,72 @@ export function CustomersPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div className="rounded-lg bg-slate-50 p-3">
                   <p className="text-[11px] font-semibold uppercase text-slate-400">
                     Total Spent
                   </p>
-                  <p className="mt-1 text-base font-bold text-slate-900">
+                  <p className="mt-1 text-sm font-bold text-slate-900">
                     {formatINR(selectedDetail.purchase_summary.total_spent)}
                   </p>
                 </div>
                 <div className="rounded-lg bg-slate-50 p-3">
                   <p className="text-[11px] font-semibold uppercase text-slate-400">
-                    Completed Orders
+                    Orders
                   </p>
-                  <p className="mt-1 text-base font-bold text-slate-900">
+                  <p className="mt-1 text-sm font-bold text-slate-900">
                     {selectedDetail.purchase_summary.completed_orders}
                   </p>
                 </div>
+                <div
+                  className={`rounded-lg p-3 ${
+                    Number(selectedDetail.outstanding_balance ?? 0) > 0
+                      ? "bg-[#FF5C8A]/10"
+                      : "bg-emerald-50"
+                  }`}
+                >
+                  <p className="text-[11px] font-semibold uppercase text-slate-500">
+                    Khata Due
+                  </p>
+                  <p
+                    className={`mt-1 text-sm font-extrabold tabular-nums ${
+                      Number(selectedDetail.outstanding_balance ?? 0) > 0
+                        ? "text-[#9F1239]"
+                        : "text-emerald-700"
+                    }`}
+                  >
+                    {formatINR(selectedDetail.outstanding_balance ?? 0)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setKhataCustomerId(selectedDetail.id)}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#24123A] px-3 py-2 text-xs font-bold text-white hover:bg-[#3A2159]"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-[#FFD76A]" />
+                  Open Khata &amp; Record Payment
+                </button>
+                {Number(selectedDetail.outstanding_balance ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openWhatsAppPaymentReminder({
+                        customerName: selectedDetail.name,
+                        customerPhone: selectedDetail.phone,
+                        pendingAmount: selectedDetail.outstanding_balance,
+                        storeName: activeBusiness?.name,
+                        storeUpiId,
+                      })
+                    }
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F7A5A] px-3 py-2 text-xs font-bold text-white hover:bg-[#176047]"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    WhatsApp Reminder
+                  </button>
+                )}
               </div>
 
               {selectedDetail.addresses.length > 0 && (
@@ -282,6 +356,21 @@ export function CustomersPage() {
           )}
         </div>
       </div>
+
+      {/* Customer Khata Ledger Drawer */}
+      <CustomerKhataDrawer
+        customerId={khataCustomerId}
+        initialDetail={
+          selectedDetail && selectedDetail.id === khataCustomerId
+            ? selectedDetail
+            : null
+        }
+        onClose={() => setKhataCustomerId(null)}
+        onUpdated={(updated) => {
+          setSelectedDetail(updated);
+          loadCustomers();
+        }}
+      />
 
       {/* Add Customer Modal */}
       {showAdd && (

@@ -36,6 +36,7 @@ export interface BusinessSummary {
   name: string;
   business_type: string;
   gstin: string | null;
+  upi_id?: string | null;
   address: string | null;
   currency: string;
   timezone: string;
@@ -52,6 +53,7 @@ export interface CreateBusinessPayload {
   name: string;
   business_type: string;
   gstin?: string;
+  upi_id?: string;
   address?: string;
   default_branch_name: string;
   branch_address?: string;
@@ -61,6 +63,7 @@ export interface UpdateBusinessPayload {
   name?: string;
   business_type?: string;
   gstin?: string | null;
+  upi_id?: string | null;
   address?: string | null;
 }
 
@@ -186,6 +189,37 @@ export interface Customer {
   email: string | null;
   gstin: string | null;
   notes: string | null;
+  outstanding_balance: string;
+  created_at: string;
+}
+
+export interface CustomerKhataEntry {
+  id: string;
+  entry_type: "credit_sale" | "invoice" | "payment";
+  reference_number: string;
+  amount: string;
+  payment_method: string;
+  notes: string | null;
+  occurred_at: string;
+}
+
+export interface CustomerKhataSummary {
+  total_credit_given: string;
+  total_paid: string;
+  pos_credit_balance: string;
+  invoice_due_balance: string;
+  outstanding_balance: string;
+}
+
+export interface CustomerPayment {
+  id: string;
+  business_id: string;
+  customer_id: string;
+  amount: string;
+  payment_method: InvoicePaymentMethod;
+  payment_date: string;
+  notes: string | null;
+  journal_entry_id: string | null;
   created_at: string;
 }
 
@@ -205,6 +239,9 @@ export interface CustomerDetail extends Customer {
     payment_method: string;
     created_at: string;
   }[];
+  khata_summary: CustomerKhataSummary;
+  khata_entries: CustomerKhataEntry[];
+  payments: CustomerPayment[];
 }
 
 export interface Supplier {
@@ -479,6 +516,14 @@ export interface FinancialReportSummary {
       balance_due: string;
       is_overdue: boolean;
     }[];
+    khata_customers?: {
+      customer_id: string;
+      customer_name: string;
+      customer_phone: string | null;
+      pos_credit_balance: string;
+      invoice_due_balance: string;
+      total_outstanding: string;
+    }[];
   };
   expense_breakdown: {
     account_code: string;
@@ -518,6 +563,11 @@ export interface AIChatResponse {
   run_id: string;
   conversation_id: string;
   reply: string;
+  message?: string | null;
+  answer?: string | null;
+  summary?: string | null;
+  text?: string | null;
+  final_response?: string | null;
   agents_used: string[];
   cards: AIChatCard[];
   approvals_created: AgentApproval[];

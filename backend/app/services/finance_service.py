@@ -27,6 +27,7 @@ from app.repositories.sales_repo import SalesRepository
 from app.schemas.finance import (
     AccountCreate,
     AccountResponse,
+    CustomerKhataReceivableItem,
     ExpenseBreakdownItem,
     ExpenseCreate,
     ExpenseResponse,
@@ -310,6 +311,42 @@ class FinanceService:
                 )
             )
 
+        # Aggregate customer Khata receivables (POS Credit balances + open GST invoices)
+        all_custs = (
+            await self.db.execute(
+                select(Customer)
+                .where(Customer.business_id == tenant.business_id)
+                .order_by(Customer.name.asc())
+            )
+        ).scalars().all()
+
+        invoice_due_by_cust: dict = {}
+        for inv in open_invoices:
+            if inv.customer_id:
+                invoice_due_by_cust[inv.customer_id] = (
+                    invoice_due_by_cust.get(inv.customer_id, Decimal("0.00"))
+                    + inv.balance_due
+                )
+
+        khata_customers: List[CustomerKhataReceivableItem] = []
+        for c in all_custs:
+            pos_bal = q2(c.outstanding_balance or Decimal("0.00"))
+            inv_bal = q2(invoice_due_by_cust.get(c.id, Decimal("0.00")))
+            tot_bal = q2(pos_bal + inv_bal)
+            total_outstanding += pos_bal
+            if tot_bal > Decimal("0.00"):
+                khata_customers.append(
+                    CustomerKhataReceivableItem(
+                        customer_id=c.id,
+                        customer_name=c.name,
+                        customer_phone=c.phone,
+                        pos_credit_balance=pos_bal,
+                        invoice_due_balance=inv_bal,
+                        total_outstanding=tot_bal,
+                    )
+                )
+        khata_customers.sort(key=lambda x: x.total_outstanding, reverse=True)
+
         # 3. Expense breakdown by category account
         exp_stmt = (
             select(
@@ -391,6 +428,7 @@ class FinanceService:
                 overdue_amount=q2(overdue_amount),
                 open_invoices_count=len(rec_items),
                 items=rec_items,
+                khata_customers=khata_customers,
             ),
             expense_breakdown=expense_breakdown,
             gst_summary=GstSummaryReport(

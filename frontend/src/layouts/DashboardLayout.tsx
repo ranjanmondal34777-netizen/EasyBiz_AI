@@ -123,8 +123,8 @@ export function DashboardLayout({
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between border-r border-[#24123A]/10 bg-[#FFF4E0]/70 p-5">
-      <div>
-        <div className="flex items-center justify-between px-1">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center justify-between px-1">
           <Link to="/" className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#24123A] text-sm font-extrabold text-[#FFD76A] shadow-sm">
               EB
@@ -148,12 +148,12 @@ export function DashboardLayout({
           </button>
         </div>
 
-        <div className="mt-5">
+        <div className="mt-5 shrink-0">
           <WorkspaceSwitcher />
         </div>
 
         <nav
-          className="mt-6 space-y-1.5 overflow-y-auto"
+          className="mt-6 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1"
           aria-label="Main workspace navigation"
         >
           {visibleNavItems.map((item) => {
@@ -195,7 +195,7 @@ export function DashboardLayout({
         </nav>
       </div>
 
-      <div className="mt-6 border-t border-[#24123A]/10 pt-4">
+      <div className="mt-4 shrink-0 border-t border-[#24123A]/10 pt-4">
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-[#24123A]">
@@ -221,8 +221,10 @@ export function DashboardLayout({
 
   return (
     <div className="flex min-h-screen bg-[#FFFDF7] font-['Inter',sans-serif] text-[#24123A] antialiased selection:bg-[#FFD76A]">
-      {/* Desktop sidebar */}
-      <aside className="hidden w-64 shrink-0 lg:block">{sidebarContent}</aside>
+      {/* Desktop fixed sidebar */}
+      <aside className="hidden lg:sticky lg:top-0 lg:block lg:h-screen lg:w-64 lg:shrink-0">
+        {sidebarContent}
+      </aside>
 
       {/* Mobile drawer */}
       {sidebarOpen && (
@@ -231,7 +233,7 @@ export function DashboardLayout({
             className="fixed inset-0 bg-[#24123A]/40"
             onClick={() => setSidebarOpen(false)}
           />
-          <aside className="relative z-50 w-72 max-w-full bg-[#FFFDF7]">
+          <aside className="relative z-50 h-full w-72 max-w-full bg-[#FFFDF7]">
             {sidebarContent}
           </aside>
         </div>

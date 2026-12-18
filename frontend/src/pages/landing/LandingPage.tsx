@@ -10,9 +10,9 @@ const displayFont = "font-['Syne',sans-serif]";
 const focusRing =
   "focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#FF5C8A]";
 const container = "mx-auto max-w-6xl px-5 sm:px-8";
-const pillBtn = `inline-block rounded-full px-7 py-3.5 text-center font-bold transition hover:scale-[1.02] active:scale-[0.99] ${focusRing}`;
+const pillBtn = `inline-block rounded-full px-7 py-3.5 text-center font-bold transition-transform hover:scale-[1.02] active:scale-[0.99] ${focusRing}`;
 const demoCard =
-  "rounded-[2rem] bg-white p-5 text-[#24123A] shadow-2xl shadow-[#24123A]/25 sm:p-7";
+  "rounded-[2rem] bg-white p-5 text-[#24123A] shadow-lg shadow-[#24123A]/15 sm:p-7";
 
 const PRODUCTS: [string, number, string][] = [
   ["Atta 5 kg", 260, "🌾"],
@@ -77,7 +77,7 @@ function MorningStockDemo() {
               </div>
               <div className="mt-1 h-2.5 rounded-full bg-slate-100">
                 <div
-                  className={`h-2.5 rounded-full transition-all ${
+                  className={`h-2.5 rounded-full transition-[width,background-color] duration-200 ${
                     qty < 8 ? "bg-[#FF5C8A]" : "bg-[#2EC4A6]"
                   }`}
                   style={{ width: `${Math.min(100, qty * 4)}%` }}
@@ -224,7 +224,7 @@ function EveningSalesDemo() {
             className={`flex h-full flex-1 flex-col justify-end text-sm ${focusRing}`}
           >
             <span
-              className={`w-full rounded-t-xl transition-all ${
+              className={`w-full rounded-t-xl transition-colors duration-150 ${
                 idx === selected ? "bg-[#FF5C8A]" : "bg-[#6C5CE7]/40"
               }`}
               style={{ height: `${val * 3}%` }}
@@ -366,9 +366,9 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen overflow-x-clip bg-[#24123A] font-['Plus_Jakarta_Sans',sans-serif] text-lg text-[#24123A]">
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Plus+Jakarta+Sans:wght@400;700&display=swap');
         html { scroll-behavior: smooth; }
         @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+        .landing-cv-section { content-visibility: auto; contain-intrinsic-size: auto 540px; }
       `}</style>
 
       {/* Sunrise Hero */}
@@ -387,7 +387,7 @@ export default function LandingPage() {
 
         <section className={`${container} pt-10 text-center text-white sm:pt-16`}>
           <div
-            className="mx-auto h-24 w-24 rounded-full bg-[#FFD76A] shadow-[0_0_80px_30px_#FFD76A88]"
+            className="mx-auto h-24 w-24 rounded-full bg-[#FFD76A] ring-8 ring-[#FFD76A]/35"
             aria-hidden="true"
           />
           <h1
@@ -438,7 +438,7 @@ export default function LandingPage() {
 
       {/* Morning -> Noon -> Evening -> Night Sections */}
       {SECTIONS.map((sec, index) => (
-        <section key={sec.id} id={sec.id} className={`scroll-mt-12 ${sec.bg}`}>
+        <section key={sec.id} id={sec.id} className={`landing-cv-section scroll-mt-12 ${sec.bg}`}>
           <div className={`${container} grid items-center gap-10 py-20 lg:grid-cols-2 lg:gap-20`}>
             <div className={index % 2 ? "lg:order-2" : ""}>
               <p className={`${displayFont} text-2xl font-bold`}>{sec.time}</p>

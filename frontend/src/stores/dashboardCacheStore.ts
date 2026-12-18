@@ -81,6 +81,7 @@ export interface BusinessTabCache {
 
 interface DashboardCacheState {
   byBusiness: Record<string, BusinessTabCache>;
+  timestamps: Record<string, Partial<Record<keyof BusinessTabCache, number>>>;
   setTabCache: <K extends keyof BusinessTabCache>(
     businessId: string,
     tab: K,
@@ -91,6 +92,7 @@ interface DashboardCacheState {
 
 export const useDashboardCacheStore = create<DashboardCacheState>((set) => ({
   byBusiness: {},
+  timestamps: {},
 
   setTabCache: (businessId, tab, data) =>
     set((state) => ({
@@ -101,16 +103,25 @@ export const useDashboardCacheStore = create<DashboardCacheState>((set) => ({
           [tab]: data,
         },
       },
+      timestamps: {
+        ...state.timestamps,
+        [businessId]: {
+          ...(state.timestamps[businessId] ?? {}),
+          [tab]: Date.now(),
+        },
+      },
     })),
 
   clearBusinessCache: (businessId) =>
     set((state) => {
       if (!businessId) {
-        return { byBusiness: {} };
+        return { byBusiness: {}, timestamps: {} };
       }
       const next = { ...state.byBusiness };
+      const nextTs = { ...state.timestamps };
       delete next[businessId];
-      return { byBusiness: next };
+      delete nextTs[businessId];
+      return { byBusiness: next, timestamps: nextTs };
     }),
 }));
 
@@ -120,4 +131,15 @@ export function getTabCache<K extends keyof BusinessTabCache>(
 ): BusinessTabCache[K] | undefined {
   if (!businessId) return undefined;
   return useDashboardCacheStore.getState().byBusiness[businessId]?.[tab];
+}
+
+export function isTabCacheFresh<K extends keyof BusinessTabCache>(
+  businessId: string | null | undefined,
+  tab: K,
+  maxAgeMs = 15000
+): boolean {
+  if (!businessId) return false;
+  const ts = useDashboardCacheStore.getState().timestamps[businessId]?.[tab];
+  if (!ts) return false;
+  return Date.now() - ts < maxAgeMs;
 }

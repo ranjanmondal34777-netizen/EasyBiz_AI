@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   catalogApi,
@@ -52,6 +52,7 @@ export function InventoryPage() {
   );
 
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [expiringSoonOnly, setExpiringSoonOnly] = useState(false);
   const [loading, setLoading] = useState(!initialCache);
@@ -98,9 +99,19 @@ export function InventoryPage() {
   const [adjNotes, setAdjNotes] = useState("");
   const [savingAdj, setSavingAdj] = useState(false);
 
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (!trimmed) {
+      setDebouncedSearch("");
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedSearch(trimmed), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const loadData = useCallback(async () => {
     if (!activeBusinessId) return;
-    const isDefaultView = !search.trim() && !lowStockOnly && !expiringSoonOnly;
+    const isDefaultView = !debouncedSearch && !lowStockOnly && !expiringSoonOnly;
     const cached = isDefaultView
       ? getTabCache(activeBusinessId, "inventory")
       : undefined;
@@ -117,20 +128,24 @@ export function InventoryPage() {
     }
     setError(null);
     try {
+      const needCategories = !cached?.categories?.length && categories.length === 0;
+      const needUnits = !cached?.units?.length && units.length === 0;
+      const needWarehouses = !cached?.warehouses?.length && warehouses.length === 0;
+
       const [prods, cats, unitList, whList] = await Promise.all([
         inventoryApi.listProducts({
-          search: search.trim() || undefined,
+          search: debouncedSearch || undefined,
           low_stock: lowStockOnly || undefined,
           expiring_soon: expiringSoonOnly || undefined,
         }),
-        catalogApi.listCategories(),
-        catalogApi.listUnits(),
-        inventoryApi.listWarehouses(),
+        needCategories ? catalogApi.listCategories() : Promise.resolve(categories),
+        needUnits ? catalogApi.listUnits() : Promise.resolve(units),
+        needWarehouses ? inventoryApi.listWarehouses() : Promise.resolve(warehouses),
       ]);
       setProducts(prods);
-      setCategories(cats);
-      setUnits(unitList);
-      setWarehouses(whList);
+      if (needCategories) setCategories(cats);
+      if (needUnits) setUnits(unitList);
+      if (needWarehouses) setWarehouses(whList);
       if (isDefaultView) {
         setTabCache(activeBusinessId, "inventory", {
           products: prods,
@@ -153,7 +168,7 @@ export function InventoryPage() {
     }
   }, [
     activeBusinessId,
-    search,
+    debouncedSearch,
     lowStockOnly,
     expiringSoonOnly,
     prodUnitId,
@@ -164,6 +179,21 @@ export function InventoryPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const displayedProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      if (lowStockOnly && !p.is_low_stock) return false;
+      if (expiringSoonOnly && !p.is_expired && !p.is_expiring_soon) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.barcode && p.barcode.toLowerCase().includes(q)) ||
+        (p.batch_number && p.batch_number.toLowerCase().includes(q))
+      );
+    });
+  }, [products, search, lowStockOnly, expiringSoonOnly]);
 
   const openAddProductModal = () => {
     setEditingProduct(null);
@@ -452,7 +482,7 @@ export function InventoryPage() {
           <div className="p-8 text-center text-sm text-slate-500">
             Loading inventory...
           </div>
-        ) : products.length === 0 ? (
+        ) : displayedProducts.length === 0 ? (
           <div className="p-10 text-center">
             <Package className="mx-auto h-10 w-10 text-slate-300" />
             <p className="mt-2 text-sm font-medium text-slate-700">
@@ -477,7 +507,7 @@ export function InventoryPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {products.map((prod) => (
+                {displayedProducts.map((prod) => (
                   <tr key={prod.id} className="hover:bg-slate-50/60">
                     <td className="px-4 py-3">
                       <p className="font-semibold text-slate-900">{prod.name}</p>

@@ -1,5 +1,5 @@
 import { BookOpen, MessageCircle, Plus, Search, User, X } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { extractErrorMessage, partiesApi } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
@@ -31,6 +31,7 @@ export function CustomersPage() {
   );
   const [khataCustomerId, setKhataCustomerId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,9 +44,19 @@ export function CustomersPage() {
   const [addressLine, setAddressLine] = useState("");
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (!trimmed) {
+      setDebouncedSearch("");
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedSearch(trimmed), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const loadCustomers = useCallback(async () => {
     if (!activeBusinessId) return;
-    const isDefaultView = !search.trim();
+    const isDefaultView = !debouncedSearch;
     const cached = isDefaultView
       ? getTabCache(activeBusinessId, "customers")
       : undefined;
@@ -57,7 +68,7 @@ export function CustomersPage() {
     }
     setError(null);
     try {
-      const list = await partiesApi.listCustomers(search.trim() || undefined);
+      const list = await partiesApi.listCustomers(debouncedSearch || undefined);
       setCustomers(list);
       if (isDefaultView) {
         setTabCache(activeBusinessId, "customers", { customers: list });
@@ -67,11 +78,22 @@ export function CustomersPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeBusinessId, search, setTabCache]);
+  }, [activeBusinessId, debouncedSearch, setTabCache]);
 
   useEffect(() => {
     loadCustomers();
   }, [loadCustomers]);
+
+  const displayedCustomers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.phone && c.phone.toLowerCase().includes(q)) ||
+        (c.email && c.email.toLowerCase().includes(q))
+    );
+  }, [customers, search]);
 
   const handleSelectCustomer = async (customerId: string) => {
     setError(null);
@@ -158,7 +180,7 @@ export function CustomersPage() {
               <div className="p-8 text-center text-sm text-slate-500">
                 Loading customers...
               </div>
-            ) : customers.length === 0 ? (
+            ) : displayedCustomers.length === 0 ? (
               <div className="p-10 text-center">
                 <User className="mx-auto h-10 w-10 text-slate-300" />
                 <p className="mt-2 text-sm font-medium text-slate-700">
@@ -167,7 +189,7 @@ export function CustomersPage() {
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {customers.map((c) => {
+                {displayedCustomers.map((c) => {
                   const due = Number(c.outstanding_balance ?? 0);
                   return (
                     <div

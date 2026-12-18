@@ -44,6 +44,8 @@ DEMO_GSTIN = "19AABCS1429B1Z5"
 DEMO_UPI_ID = "sharma.kirana@okaxis"
 DEMO_ADDRESS = "College Street, Kolkata, West Bengal (19)"
 
+_DEMO_VERIFIED_BIZ_IDS: set[uuid.UUID] = set()
+
 
 async def ensure_demo_store(
     db: AsyncSession,
@@ -75,11 +77,13 @@ async def ensure_demo_store(
         )
     else:
         existing_biz = existing_businesses[0][0]
-        if not existing_biz.upi_id:
-            existing_biz.upi_id = DEMO_UPI_ID
-            await db.commit()
-        await _backfill_demo_approval_payloads(db, existing_biz.id)
-        await _backfill_demo_expiry_batches(db, existing_biz.id)
+        if existing_biz.id not in _DEMO_VERIFIED_BIZ_IDS:
+            if not existing_biz.upi_id:
+                existing_biz.upi_id = DEMO_UPI_ID
+                await db.commit()
+            await _backfill_demo_approval_payloads(db, existing_biz.id)
+            await _backfill_demo_expiry_batches(db, existing_biz.id)
+            _DEMO_VERIFIED_BIZ_IDS.add(existing_biz.id)
 
     return AuthResponse(
         user=UserResponse.model_validate(user),

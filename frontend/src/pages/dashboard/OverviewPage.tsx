@@ -32,6 +32,7 @@ import {
 import { useAuthStore } from "../../stores/authStore";
 import {
   getTabCache,
+  isTabCacheFresh,
   useDashboardCacheStore,
 } from "../../stores/dashboardCacheStore";
 import type {
@@ -214,6 +215,7 @@ export function OverviewPage({
   }, [refreshPendingApprovals]);
 
   useEffect(() => {
+    if (businesses.length > 0) return;
     let cancelled = false;
     async function load() {
       try {
@@ -227,7 +229,7 @@ export function OverviewPage({
     return () => {
       cancelled = true;
     };
-  }, [setBusinesses]);
+  }, [businesses.length, setBusinesses]);
 
   useEffect(() => {
     if (!activeBusinessId || activeSection !== "overview" || isCashier) {
@@ -240,6 +242,9 @@ export function OverviewPage({
       setRecentSales(cached.recentSales);
       setReport(cached.report);
       setLoading(false);
+      if (isTabCacheFresh(activeBusinessId, "overview", 15000)) {
+        return;
+      }
     } else {
       setLoading(true);
     }

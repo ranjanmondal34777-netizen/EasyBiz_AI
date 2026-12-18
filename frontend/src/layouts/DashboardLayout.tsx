@@ -122,7 +122,7 @@ export function DashboardLayout({
   const activeNav = NAV_ITEMS.find((n) => n.id === activeSection);
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between border-r border-[#24123A]/10 bg-[#FFF4E0]/70 p-5">
+    <div className="flex h-full flex-col justify-between border-r border-[#24123A]/10 bg-[#FFF4E0] p-5">
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center justify-between px-1">
           <Link to="/" className="flex items-center gap-2.5">
@@ -241,7 +241,7 @@ export function DashboardLayout({
 
       {/* Main content */}
       <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#24123A]/10 bg-[#FFFDF7]/90 px-4 py-3.5 backdrop-blur sm:px-8">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#24123A]/10 bg-[#FFFDF7] px-4 py-3.5 sm:px-8">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -306,7 +306,7 @@ export function DashboardLayout({
       {/* Mobile bottom navigation dock */}
       <nav
         aria-label="Mobile workspace navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-[#24123A]/10 bg-white/95 py-2 backdrop-blur lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-[#24123A]/10 bg-white py-2 lg:hidden"
       >
         {visibleMobileDockIds.map((id) => {
           const item = NAV_ITEMS.find((n) => n.id === id)!;

@@ -320,7 +320,9 @@ export function AIAssistantPage({
   return (
     <div
       className={`flex flex-col ${
-        compact ? "h-full" : "h-[calc(100vh-8rem)] min-h-[540px]"
+        compact
+          ? "h-full"
+          : "h-[calc(100dvh-11.5rem)] min-h-[400px] lg:h-[calc(100dvh-8.5rem)]"
       }`}
     >
       {/* Header */}
@@ -586,12 +588,12 @@ export function AIAssistantPage({
           onChange={(e) => setInput(e.target.value)}
           disabled={sending}
           placeholder="Ask about low stock, reorder POs, profit decline, or customer retention..."
-          className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:opacity-60"
+          className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:opacity-60 sm:px-4"
         />
         <button
           type="submit"
           disabled={sending || !input.trim()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-50 sm:px-4"
         >
           <Send className="h-4 w-4" />
           Send

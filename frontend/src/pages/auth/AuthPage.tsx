@@ -196,9 +196,6 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
 
   return (
     <div className="min-h-screen bg-[#FFFDF7] font-['Inter',sans-serif] text-[#24123A] antialiased selection:bg-[#FFD76A] selection:text-[#24123A]">
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-      `}</style>
 
       <div className="mx-auto grid min-h-screen max-w-7xl lg:grid-cols-12">
         {/* LEFT PANEL: Warm Daylight Store Story & Trust */}
@@ -275,9 +272,9 @@ export default function AuthPage({ initialMode = "login" }: AuthPageProps) {
         </aside>
 
         {/* RIGHT PANEL: Crisp Interactive Login / Signup Form */}
-        <main className="flex flex-col justify-center px-5 py-10 sm:px-10 lg:col-span-7 lg:px-16 xl:px-24">
+        <main className="flex flex-col justify-center px-4 py-6 sm:px-10 sm:py-10 lg:col-span-7 lg:px-16 xl:px-24">
           {/* Mobile Brand Bar */}
-          <div className="mb-8 flex items-center justify-between lg:hidden">
+          <div className="mb-6 flex items-center justify-between lg:hidden">
             <Link to="/" className="inline-flex items-center gap-2">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#24123A] text-sm font-extrabold text-[#FFD76A]">
                 EB

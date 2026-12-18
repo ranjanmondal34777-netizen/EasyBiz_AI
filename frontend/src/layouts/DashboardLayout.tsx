@@ -240,22 +240,22 @@ export function DashboardLayout({
       )}
 
       {/* Main content */}
-      <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#24123A]/10 bg-[#FFFDF7] px-4 py-3.5 sm:px-8">
-          <div className="flex items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col pb-24 lg:pb-0">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[#24123A]/10 bg-[#FFFDF7] px-3 py-3 sm:px-8 sm:py-3.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="rounded-xl p-1.5 text-[#24123A] hover:bg-[#FFF4E0] lg:hidden"
+              className="shrink-0 rounded-xl p-1.5 text-[#24123A] hover:bg-[#FFF4E0] lg:hidden"
               aria-label="Open navigation"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div>
-              <h1 className="text-base font-extrabold tracking-tight text-[#24123A] sm:text-xl">
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-extrabold tracking-tight text-[#24123A] sm:text-xl">
                 {activeNav?.label ?? "Dashboard"}
               </h1>
-              <p className="text-xs text-slate-500">
+              <p className="truncate text-[11px] text-slate-500 sm:text-xs">
                 {activeBusiness
                   ? `${activeBusiness.name} · ${activeBusiness.role.toUpperCase()} · ${activeBusiness.timezone}`
                   : "No active business selected"}
@@ -263,21 +263,22 @@ export function DashboardLayout({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {isCashier && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-800">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#1F7A5A]" />
-                Counter Mode (Cashier)
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-extrabold text-emerald-800 sm:gap-1.5 sm:px-3 sm:text-xs">
+                <ShieldCheck className="h-3 w-3 shrink-0 text-[#1F7A5A] sm:h-3.5 sm:w-3.5" />
+                <span className="sm:hidden">Counter</span>
+                <span className="hidden sm:inline">Counter Mode (Cashier)</span>
               </span>
             )}
 
             <button
               type="button"
               onClick={() => onSelectSection("sales")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFD76A] px-3.5 py-2 text-xs font-bold text-[#24123A] shadow-sm transition hover:bg-[#FFC93C] sm:text-sm"
+              className="inline-flex items-center gap-1 rounded-xl bg-[#FFD76A] px-2.5 py-1.5 text-xs font-bold text-[#24123A] shadow-sm transition hover:bg-[#FFC93C] sm:gap-1.5 sm:px-3.5 sm:py-2 sm:text-sm"
             >
-              <Plus className="h-4 w-4" />
-              <span>New Bill</span>
+              <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span className="whitespace-nowrap">New Bill</span>
             </button>
 
             {!isCashier && (
@@ -298,7 +299,7 @@ export function DashboardLayout({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6 lg:p-8">
+        <main className="mx-auto w-full max-w-6xl flex-1 p-3.5 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>
@@ -306,7 +307,7 @@ export function DashboardLayout({
       {/* Mobile bottom navigation dock */}
       <nav
         aria-label="Mobile workspace navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-[#24123A]/10 bg-white py-2 lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around gap-1 border-t border-[#24123A]/10 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 lg:hidden"
       >
         {visibleMobileDockIds.map((id) => {
           const item = NAV_ITEMS.find((n) => n.id === id)!;
@@ -318,12 +319,12 @@ export function DashboardLayout({
               key={id}
               type="button"
               onClick={() => onSelectSection(id)}
-              className={`relative flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold ${
+              className={`relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1.5 py-1.5 text-[11px] font-bold ${
                 active ? "text-[#24123A]" : "text-slate-400"
               }`}
             >
-              <Icon className={`h-5 w-5 ${active ? "text-[#1F7A5A]" : ""}`} />
-              <span>{item.shortLabel ?? item.label}</span>
+              <Icon className={`h-5 w-5 shrink-0 ${active ? "text-[#1F7A5A]" : ""}`} />
+              <span className="max-w-full truncate">{item.shortLabel ?? item.label}</span>
               {badge > 0 && (
                 <span className="absolute right-2 top-1 h-2 w-2 rounded-full bg-[#FF5C8A]" />
               )}

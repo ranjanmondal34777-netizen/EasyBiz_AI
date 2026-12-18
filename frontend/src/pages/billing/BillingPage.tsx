@@ -334,7 +334,7 @@ export function BillingPage() {
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-700 sm:w-auto"
         >
           <Plus className="h-4 w-4" />
           Create Tax Invoice
@@ -587,9 +587,9 @@ export function BillingPage() {
                 {lines.map((line, idx) => (
                   <div
                     key={idx}
-                    className="grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-12"
+                    className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-12"
                   >
-                    <div className="sm:col-span-3">
+                    <div className="col-span-2 sm:col-span-3">
                       <label className="block text-[11px] text-slate-500">
                         Product (optional)
                       </label>
@@ -606,7 +606,7 @@ export function BillingPage() {
                         ))}
                       </select>
                     </div>
-                    <div className="sm:col-span-3">
+                    <div className="col-span-2 sm:col-span-3">
                       <label className="block text-[11px] text-slate-500">
                         Description *
                       </label>
@@ -624,7 +624,7 @@ export function BillingPage() {
                         className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
                       />
                     </div>
-                    <div className="sm:col-span-1">
+                    <div className="col-span-1 sm:col-span-1">
                       <label className="block text-[11px] text-slate-500">
                         HSN
                       </label>
@@ -641,7 +641,7 @@ export function BillingPage() {
                         className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
                       />
                     </div>
-                    <div className="sm:col-span-1">
+                    <div className="col-span-1 sm:col-span-1">
                       <label className="block text-[11px] text-slate-500">
                         Qty
                       </label>
@@ -661,7 +661,7 @@ export function BillingPage() {
                         className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
                       />
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="col-span-1 sm:col-span-2">
                       <label className="block text-[11px] text-slate-500">
                         Rate (₹) *
                       </label>
@@ -681,7 +681,7 @@ export function BillingPage() {
                         className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
                       />
                     </div>
-                    <div className="flex items-end gap-1 sm:col-span-2">
+                    <div className="col-span-1 flex items-end gap-1 sm:col-span-2">
                       <div className="flex-1">
                         <label className="block text-[11px] text-slate-500">
                           GST %

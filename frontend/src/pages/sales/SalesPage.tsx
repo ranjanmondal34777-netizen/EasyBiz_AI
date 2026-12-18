@@ -352,11 +352,11 @@ export function SalesPage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+        <div className="flex w-full rounded-lg border border-slate-200 bg-white p-1 sm:inline-flex sm:w-auto">
           <button
             type="button"
             onClick={() => setTab("pos")}
-            className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
+            className={`flex-1 rounded-md px-3.5 py-2 text-center text-sm font-medium transition sm:flex-initial sm:py-1.5 ${
               tab === "pos"
                 ? "bg-brand-600 text-white"
                 : "text-slate-600 hover:text-slate-900"
@@ -367,7 +367,7 @@ export function SalesPage() {
           <button
             type="button"
             onClick={() => setTab("history")}
-            className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
+            className={`flex-1 rounded-md px-3.5 py-2 text-center text-sm font-medium transition sm:flex-initial sm:py-1.5 ${
               tab === "history"
                 ? "bg-brand-600 text-white"
                 : "text-slate-600 hover:text-slate-900"

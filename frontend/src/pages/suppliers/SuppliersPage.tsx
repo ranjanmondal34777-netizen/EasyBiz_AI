@@ -439,12 +439,12 @@ export function SuppliersPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex w-full flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 sm:inline-flex sm:w-auto">
             <button
               type="button"
               onClick={() => setTab("suppliers")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm ${
+              className={`flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium sm:flex-initial sm:px-3 sm:text-sm ${
                 tab === "suppliers"
                   ? "bg-brand-600 text-white"
                   : "text-slate-600"
@@ -455,7 +455,7 @@ export function SuppliersPage() {
             <button
               type="button"
               onClick={() => setTab("purchase_orders")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm ${
+              className={`flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium sm:flex-initial sm:px-3 sm:text-sm ${
                 tab === "purchase_orders"
                   ? "bg-brand-600 text-white"
                   : "text-slate-600"
@@ -466,7 +466,7 @@ export function SuppliersPage() {
             <button
               type="button"
               onClick={() => setTab("pricing")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm ${
+              className={`flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium sm:flex-initial sm:px-3 sm:text-sm ${
                 tab === "pricing"
                   ? "bg-brand-600 text-white"
                   : "text-slate-600"
@@ -479,7 +479,7 @@ export function SuppliersPage() {
           <button
             type="button"
             onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-700 sm:w-auto"
           >
             <Plus className="h-4 w-4" />
             Add Supplier

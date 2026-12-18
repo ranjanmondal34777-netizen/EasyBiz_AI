@@ -133,7 +133,7 @@ function NoonBillingDemo() {
 
   return (
     <div className={demoCard}>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {PRODUCTS.map(([name, price, emoji], idx) => (
           <button
             type="button"
@@ -374,33 +374,33 @@ export default function LandingPage() {
 
       {/* Sunrise Hero */}
       <div className="bg-gradient-to-b from-[#6C5CE7] via-[#FF7A9C] to-[#FFD9A8]">
-        <header className={`${container} flex items-center justify-between py-5 text-white`}>
-          <span className={`${displayFont} text-2xl font-extrabold`}>EasyBiz AI</span>
-          <div className="flex items-center gap-4 font-bold">
+        <header className={`${container} flex items-center justify-between gap-2 py-4 text-white sm:py-5`}>
+          <span className={`${displayFont} text-xl font-extrabold sm:text-2xl`}>EasyBiz AI</span>
+          <div className="flex items-center gap-3 text-sm font-bold sm:gap-4 sm:text-base">
             <Link to={LOGIN_URL} className={`hover:underline ${focusRing}`}>
               Log in
             </Link>
-            <Link to={SIGNUP_URL} className={`${pillBtn} bg-white !px-5 !py-2 text-[#24123A]`}>
+            <Link to={SIGNUP_URL} className={`${pillBtn} bg-white !px-4 !py-2 text-[#24123A] sm:!px-5`}>
               Sign up
             </Link>
           </div>
         </header>
 
-        <section className={`${container} pt-10 text-center text-white sm:pt-16`}>
+        <section className={`${container} pt-8 text-center text-white sm:pt-16`}>
           <div
-            className="mx-auto h-24 w-24 rounded-full bg-[#FFD76A] ring-8 ring-[#FFD76A]/35"
+            className="mx-auto h-20 w-20 rounded-full bg-[#FFD76A] ring-8 ring-[#FFD76A]/35 sm:h-24 sm:w-24"
             aria-hidden="true"
           />
           <h1
-            className={`${displayFont} mt-8 text-5xl font-extrabold leading-[1.05] text-[#24123A] sm:text-7xl lg:text-8xl`}
+            className={`${displayFont} mt-6 text-4xl font-extrabold leading-[1.08] text-[#24123A] sm:mt-8 sm:text-6xl lg:text-8xl`}
           >
             From shutter up to shutter down.
           </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-xl text-[#24123A]">
+          <p className="mx-auto mt-5 max-w-2xl text-base text-[#24123A] sm:mt-6 sm:text-xl">
             EasyBiz AI helps you run your shop all day: stock, billing, money and an assistant
             that answers your questions.
           </p>
-          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+          <div className="mt-7 flex flex-col justify-center gap-3 sm:mt-8 sm:flex-row">
             <Link to={SIGNUP_URL} className={`${pillBtn} bg-[#24123A] text-white`}>
               Create your account
             </Link>
@@ -418,7 +418,7 @@ export default function LandingPage() {
       {/* Sticky Time-of-Day Nav */}
       <nav className="sticky top-0 z-20 bg-[#24123A] text-white" aria-label="Times of day">
         <div
-          className={`${container} flex justify-between gap-2 py-2 text-sm font-bold sm:justify-center sm:gap-6 sm:text-base`}
+          className={`${container} flex items-center justify-between gap-1 overflow-x-auto py-2 text-xs font-bold sm:justify-center sm:gap-6 sm:text-base`}
         >
           {[
             ["morning", "☀️ Morning"],
@@ -429,7 +429,7 @@ export default function LandingPage() {
             <a
               key={id}
               href={`#${id}`}
-              className={`rounded-full px-2 py-1 hover:bg-white/15 sm:px-4 ${focusRing}`}
+              className={`whitespace-nowrap rounded-full px-2 py-1 hover:bg-white/15 sm:px-4 ${focusRing}`}
             >
               {label}
             </a>
@@ -440,13 +440,13 @@ export default function LandingPage() {
       {/* Morning -> Noon -> Evening -> Night Sections */}
       {SECTIONS.map((sec, index) => (
         <section key={sec.id} id={sec.id} className={`landing-cv-section scroll-mt-12 ${sec.bg}`}>
-          <div className={`${container} grid items-center gap-10 py-20 lg:grid-cols-2 lg:gap-20`}>
+          <div className={`${container} grid items-center gap-8 py-14 sm:gap-10 sm:py-20 lg:grid-cols-2 lg:gap-20`}>
             <div className={index % 2 ? "lg:order-2" : ""}>
-              <p className={`${displayFont} text-2xl font-bold`}>{sec.time}</p>
-              <h2 className={`${displayFont} mt-3 text-4xl font-extrabold leading-tight sm:text-6xl`}>
+              <p className={`${displayFont} text-lg font-bold sm:text-2xl`}>{sec.time}</p>
+              <h2 className={`${displayFont} mt-2 text-3xl font-extrabold leading-tight sm:mt-3 sm:text-5xl lg:text-6xl`}>
                 {sec.title}
               </h2>
-              <p className="mt-4 max-w-md">{sec.text}</p>
+              <p className="mt-3 max-w-md text-base sm:mt-4 sm:text-lg">{sec.text}</p>
             </div>
             <div>
               {sec.demo}
@@ -458,8 +458,8 @@ export default function LandingPage() {
 
       {/* Closing CTA */}
       <section className="bg-[#FFD76A] text-center">
-        <div className={`${container} py-20`}>
-          <h2 className={`${displayFont} text-4xl font-extrabold sm:text-6xl`}>
+        <div className={`${container} py-14 sm:py-20`}>
+          <h2 className={`${displayFont} text-3xl font-extrabold sm:text-5xl lg:text-6xl`}>
             Tomorrow can start easier.
           </h2>
           <Link to={SIGNUP_URL} className={`${pillBtn} mt-8 bg-[#24123A] text-white`}>

@@ -185,7 +185,7 @@ export function CustomerKhataDrawer({
           ) : (
             <>
               {/* Summary Strip */}
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 <div className="rounded-2xl border border-slate-200 bg-white p-3">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Credit Given
@@ -203,7 +203,7 @@ export function CustomerKhataDrawer({
                   </p>
                 </div>
                 <div
-                  className={`rounded-2xl border p-3 ${
+                  className={`col-span-2 rounded-2xl border p-3 sm:col-span-1 ${
                     outstanding > 0
                       ? "border-[#FF5C8A]/40 bg-[#FF5C8A]/10"
                       : "border-emerald-200 bg-emerald-50"

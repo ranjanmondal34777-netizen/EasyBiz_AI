@@ -153,11 +153,11 @@ export function FinancePage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+        <div className="flex w-full flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 sm:inline-flex sm:w-auto">
           <button
             type="button"
             onClick={() => setTab("expenses")}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+            className={`flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium transition sm:flex-initial sm:px-3 sm:text-sm ${
               tab === "expenses"
                 ? "bg-brand-600 text-white"
                 : "text-slate-600 hover:text-slate-900"
@@ -168,7 +168,7 @@ export function FinancePage() {
           <button
             type="button"
             onClick={() => setTab("receivables")}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+            className={`flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium transition sm:flex-initial sm:px-3 sm:text-sm ${
               tab === "receivables"
                 ? "bg-brand-600 text-white"
                 : "text-slate-600 hover:text-slate-900"
@@ -184,7 +184,7 @@ export function FinancePage() {
           <button
             type="button"
             onClick={() => setTab("ledger")}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+            className={`flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium transition sm:flex-initial sm:px-3 sm:text-sm ${
               tab === "ledger"
                 ? "bg-brand-600 text-white"
                 : "text-slate-600 hover:text-slate-900"

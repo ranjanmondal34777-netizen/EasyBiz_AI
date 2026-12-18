@@ -458,12 +458,12 @@ export function OverviewPage({
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="min-w-0">
             <h2 className="text-xl font-extrabold tracking-tight text-[#24123A] sm:text-2xl">
               Business Overview
             </h2>
-            <p className="mt-0.5 text-sm text-slate-600">
+            <p className="mt-0.5 truncate text-sm text-slate-600">
               {business
                 ? `${business.name} · ${business.business_type} · GSTIN: ${
                     business.gstin ?? "Not set"

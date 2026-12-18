@@ -251,7 +251,7 @@ export function CustomersPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 <div className="rounded-lg bg-slate-50 p-3">
                   <p className="text-[11px] font-semibold uppercase text-slate-400">
                     Total Spent
@@ -269,7 +269,7 @@ export function CustomersPage() {
                   </p>
                 </div>
                 <div
-                  className={`rounded-lg p-3 ${
+                  className={`col-span-2 rounded-lg p-3 sm:col-span-1 ${
                     Number(selectedDetail.outstanding_balance ?? 0) > 0
                       ? "bg-[#FF5C8A]/10"
                       : "bg-emerald-50"

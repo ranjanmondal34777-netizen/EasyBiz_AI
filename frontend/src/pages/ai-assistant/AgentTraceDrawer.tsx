@@ -1,6 +1,7 @@
 import { Activity, Clock, Cpu, Wrench, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { ModalPortal } from "../../components/common/ModalPortal";
 import { aiApi, extractErrorMessage } from "../../services/apiClient";
 import type { AgentRunDetail } from "../../types/api";
 
@@ -44,8 +45,9 @@ export function AgentTraceDrawer({ runId, onClose }: AgentTraceDrawerProps) {
     trace?.usage.reduce((acc, u) => acc + u.total_tokens, 0) ?? 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40">
-      <div className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
+    <ModalPortal>
+      <div className="fixed inset-0 z-[100] !m-0 flex justify-end bg-slate-900/50 backdrop-blur-[2px]">
+        <div className="relative z-[101] flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div className="flex items-center gap-2">
             <Activity className="h-5 w-5 text-brand-600" />
@@ -185,5 +187,6 @@ export function AgentTraceDrawer({ runId, onClose }: AgentTraceDrawerProps) {
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

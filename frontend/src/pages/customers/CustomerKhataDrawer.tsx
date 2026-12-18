@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 
+import { ModalPortal } from "../../components/common/ModalPortal";
 import { extractErrorMessage, partiesApi } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
 import type { CustomerDetail, InvoicePaymentMethod } from "../../types/api";
@@ -125,13 +126,14 @@ export function CustomerKhataDrawer({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#24123A]/45"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="khata-drawer-title"
-    >
-      <div className="flex h-full w-full max-w-lg flex-col bg-[#FFFDF7] shadow-2xl">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[100] !m-0 flex justify-end bg-slate-900/50 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="khata-drawer-title"
+      >
+        <div className="relative z-[101] flex h-full w-full max-w-lg flex-col bg-[#FFFDF7] shadow-2xl">
         {/* Drawer Header */}
         <div className="flex items-start justify-between border-b border-[#24123A]/10 bg-white px-5 py-4">
           <div className="flex items-start gap-2.5">
@@ -400,5 +402,6 @@ export function CustomerKhataDrawer({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

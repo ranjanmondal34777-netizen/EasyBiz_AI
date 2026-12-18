@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
+import { ModalPortal } from "../../components/common/ModalPortal";
 import {
   catalogApi,
   extractErrorMessage,
@@ -602,8 +603,9 @@ export function InventoryPage() {
 
       {/* Add Category Modal */}
       {showAddCategory && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
+            <div className="relative z-[101] max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">New Category</h3>
               <button
@@ -647,12 +649,14 @@ export function InventoryPage() {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Add / Edit Product Modal */}
       {showAddProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
+            <div className="relative z-[101] max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-900">
                 {editingProduct ? `Edit ${editingProduct.name}` : "Add Product"}
@@ -879,12 +883,14 @@ export function InventoryPage() {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Write Off / Adjust Stock Drawer */}
       {adjustProduct && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40">
-          <div className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-6 shadow-2xl">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] !m-0 flex justify-end bg-slate-900/50 backdrop-blur-[2px]">
+            <div className="relative z-[101] flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
@@ -1115,6 +1121,7 @@ export function InventoryPage() {
             )}
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

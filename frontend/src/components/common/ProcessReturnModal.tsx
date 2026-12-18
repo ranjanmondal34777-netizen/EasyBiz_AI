@@ -1,6 +1,7 @@
 import { AlertCircle, RotateCcw, ShieldCheck, X } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
+import { ModalPortal } from "./ModalPortal";
 import {
   billingApi,
   extractErrorMessage,
@@ -231,13 +232,14 @@ export function ProcessReturnModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#24123A]/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="process-return-title"
-    >
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="process-return-title"
+      >
+        <div className="relative z-[101] max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h3
@@ -430,5 +432,6 @@ export function ProcessReturnModal({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 }

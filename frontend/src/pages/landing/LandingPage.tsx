@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
+import { ModalPortal } from "../../components/common/ModalPortal";
 import { warmupBackendHealth } from "../../utils/warmup";
 
 const LOGIN_URL = "/login";
@@ -497,13 +498,14 @@ export default function LandingPage() {
       </footer>
 
       {trustModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#24123A]/60 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="trust-modal-title"
-        >
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 text-[#24123A] shadow-2xl">
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="trust-modal-title"
+          >
+            <div className="relative z-[101] max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-6 text-[#24123A] shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 id="trust-modal-title" className={`${displayFont} text-2xl font-extrabold`}>
                 {TRUST_CONTENT[trustModal].title}
@@ -529,6 +531,7 @@ export default function LandingPage() {
             </button>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

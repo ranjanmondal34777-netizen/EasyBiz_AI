@@ -228,12 +228,12 @@ export function DashboardLayout({
 
       {/* Mobile drawer */}
       {sidebarOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
+        <div className="fixed inset-0 z-[100] !m-0 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-[#24123A]/40"
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]"
             onClick={() => setSidebarOpen(false)}
           />
-          <aside className="relative z-50 h-full w-72 max-w-full bg-[#FFFDF7]">
+          <aside className="relative z-[101] h-full w-72 max-w-full bg-[#FFFDF7]">
             {sidebarContent}
           </aside>
         </div>

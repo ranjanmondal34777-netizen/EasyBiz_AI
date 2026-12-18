@@ -38,6 +38,7 @@ import type {
   Sale,
 } from "../../types/api";
 import { formatDateTimeIST, formatINR, formatQty } from "../../utils/format";
+import { ModalPortal } from "../../components/common/ModalPortal";
 import { ProcessReturnModal } from "../../components/common/ProcessReturnModal";
 import { BillReceiptModal } from "./BillReceiptModal";
 
@@ -810,8 +811,9 @@ export function SalesPage() {
 
       {/* Sale Detail & Refund Modal */}
       {selectedSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
+            <div className="relative z-[101] max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
@@ -910,6 +912,7 @@ export function SalesPage() {
             )}
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Post-Sale Thermal Receipt & WhatsApp Share Modal */}

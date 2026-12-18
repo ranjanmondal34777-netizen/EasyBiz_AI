@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { ModalPortal } from "../../components/common/ModalPortal";
 import { approvalsApi, extractErrorMessage } from "../../services/apiClient";
 import { useAuthStore } from "../../stores/authStore";
 import {
@@ -455,8 +456,9 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
 
       {/* Reject Modal */}
       {rejectTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
+            <div className="relative z-[101] max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">
                 Reject Proposal
@@ -497,6 +499,7 @@ export function ApprovalsPage({ onApprovalsChanged }: ApprovalsPageProps) {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

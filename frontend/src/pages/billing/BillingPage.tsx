@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
+import { ModalPortal } from "../../components/common/ModalPortal";
 import { ProcessReturnModal } from "../../components/common/ProcessReturnModal";
 
 import {
@@ -481,8 +482,9 @@ export function BillingPage() {
 
       {/* Create Tax Invoice Modal */}
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
+            <div className="relative z-[101] max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
@@ -790,12 +792,14 @@ export function BillingPage() {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Record Payment Modal */}
       {paymentInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
+            <div className="relative z-[101] max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-900">
                 Record Payment · {paymentInvoice.invoice_number}
@@ -873,12 +877,14 @@ export function BillingPage() {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Issue Credit Note Modal */}
       {cnInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
+            <div className="relative z-[101] max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-900">
                 Issue Credit Note · {cnInvoice.invoice_number}
@@ -939,6 +945,7 @@ export function BillingPage() {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
       <ProcessReturnModal
         target={

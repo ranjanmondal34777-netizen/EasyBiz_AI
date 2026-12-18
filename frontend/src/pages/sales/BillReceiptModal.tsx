@@ -1,5 +1,6 @@
 import { MessageCircle, Printer, Receipt, X } from "lucide-react";
 
+import { ModalPortal } from "../../components/common/ModalPortal";
 import type { BusinessSummary, PaymentMethod, Sale } from "../../types/api";
 import { formatDateTimeIST, formatINR, formatQty } from "../../utils/format";
 import { formatWhatsAppPhone } from "../../utils/whatsapp";
@@ -69,13 +70,14 @@ export function BillReceiptModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#24123A]/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="receipt-modal-title"
-    >
-      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="receipt-modal-title"
+      >
+        <div className="relative z-[101] max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
         <div className="no-print mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
@@ -217,5 +219,6 @@ export function BillReceiptModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

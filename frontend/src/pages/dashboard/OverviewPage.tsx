@@ -16,6 +16,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { ModalPortal } from "../../components/common/ModalPortal";
 import {
   DashboardLayout,
   isSectionAllowedForRole,
@@ -868,8 +869,9 @@ export function OverviewPage({
       {renderContent()}
 
       {aiDrawerOpen && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-[#24123A]/40">
-          <div className="flex h-full w-full max-w-xl flex-col bg-[#FFFDF7] p-4 shadow-2xl sm:p-5">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] !m-0 flex justify-end bg-slate-900/50 backdrop-blur-[2px]">
+            <div className="relative z-[101] flex h-full w-full max-w-xl flex-col bg-[#FFFDF7] p-4 shadow-2xl sm:p-5">
             <div className="mb-2 flex justify-end">
               <button
                 type="button"
@@ -894,6 +896,7 @@ export function OverviewPage({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </DashboardLayout>
   );
